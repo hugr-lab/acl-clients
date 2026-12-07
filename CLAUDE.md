@@ -77,3 +77,5 @@ Notes:
 - Arrow's version is pinned in `jdbc/pom.xml`. Bumping it can move the shaded names
   `FlightDiscovery` uses, and the e2e catches that.
 - One spec per feature under `specs/`, updated with the code.
+- Contributions: the DCO check (`.github/workflows/dco.yml`, `CONTRIBUTING.md`) fails an outside PR whose commits
+  lack `Signed-off-by`; the maintainer's and bots' PRs are exempt.

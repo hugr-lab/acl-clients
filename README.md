@@ -91,6 +91,10 @@ columns. A second connection with `acl.mode=manage` runs management SQL (`ACL ..
 is the session's in every mode (the tree is always virtual), so switching the active catalog works in
 each.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): issues first for larger changes, and every commit signed off (DCO).
+
 ## License
 
 MIT. The driver jar bundles Apache Arrow's Flight SQL JDBC driver (Apache License 2.0) unchanged.
