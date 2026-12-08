@@ -6,7 +6,7 @@
   without a marker under a principal), 118 (node and cluster), 120 (the missing ALTER / REVOKE forms,
   `effective_rights`, view-as), 039 (check and repair)
 - **Builds on**: spec 007 (the plugin: data tree, consoles, view-as, the Access control branch - read only)
-- **Design**: duckdb-acl design/079 §3.2б (the grammar stays the language) and §5.3 (editors and actions) - phases 3-4
+- **Design**: duckdb-acl design/079 §3.2b (the grammar stays the language) and §5.3 (editors and actions) - phases 3-4
 
 ## Problem
 
@@ -28,7 +28,7 @@ Phases 3-4 of design/079 close that gap:
 ### 0. One rule: a form writes our grammar, the node decides
 - Every change is a **form**, then a **preview** of the statements it composes, then **execute**:
   - the preview shows the grammar (`GRANT CATALOG sales TO ROLE analyst …`), never the `acl_*` / `platform.*`
-    call it compiles to (design/079 §3.2б);
+    call it compiles to (design/079 §3.2b);
   - history is the node's audit, never the plugin's.
 - The plugin decides nothing. An action shows where `console_info()` says it would work: `my_functions`,
   `bundles`, `admin_catalogs`. That is convenience. The node's authorizer refuses whatever it refuses, and

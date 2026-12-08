@@ -2,7 +2,7 @@
 
 - **Status**: implemented (the plugin's side); DBeaver's entry is a PR to dbeaver/dbeaver, the owner's
 - **Date**: 2026-12-08
-- **Author**: the owner (2026-12-08): "а как добавить так что tree было не generic а наше от плагина?"
+- **Author**: the owner (2026-12-08): "and how to add it so that the tree is not the generic one but our plugin's?"
 - **Builds on**: spec 012 (the update site), the driver on Maven Central (`io.github.hugr-lab:acl-jdbc`)
 
 ## Problem

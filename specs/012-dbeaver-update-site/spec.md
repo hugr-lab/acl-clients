@@ -2,7 +2,7 @@
 
 - **Status**: implemented
 - **Date**: 2026-12-08
-- **Author**: the owner (2026-12-08): "теперь нужно разобраться с публикацией dbeaver плагина"
+- **Author**: the owner (2026-12-08): "now we need to sort out publishing the dbeaver plugin"
 - **Builds on**: spec 007 (the plugin and its zipped p2 repository on the release)
 
 ## Problem
