@@ -1,12 +1,14 @@
-# duckdb-acl for DBeaver
+# Hugr Platform for DBeaver
 
-A DBeaver plugin (spec 007): duckdb-acl as a connection type of its own, with the driver inside - nothing to
-download, nothing to merge into DBeaver's config.
+A DBeaver plugin (spec 007): Hugr Platform's data nodes - and a standalone duckdb-acl node, the platform's open-source
+access-control core - as a connection type of its own (**duckdb-acl**), with the driver inside: nothing to download,
+nothing to merge into DBeaver's config.
 
 ## Install
 
 1. DBeaver → **Help → Install New Software…** → **Work with:** `https://hugr-lab.github.io/acl-clients/dbeaver/`
-   (spec 012: the update site - DBeaver finds the plugin's updates there by itself) → select **duckdb-acl** → Next,
+   (spec 012: the update site - DBeaver finds the plugin's updates there by itself) → select **Hugr Platform for
+   DBeaver** → Next,
    accept the license.
 2. DBeaver asks whether to trust the PGP key the plugin is signed with: its fingerprint is
    `AE3D 7257 F4FA 2848 A5EF  A042 56AC 9F6F 979E 19EC` (hugr-lab releases - the key the JDBC driver on Maven Central
