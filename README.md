@@ -92,6 +92,10 @@ node's physical databases - the break-glass door. `acl.mode=native` is a native 
 201): the node's physical catalog as it is - statements, the tree and `USE` alike - and the passthrough
 scope's alone: the node refuses the connect to anyone else.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): issues first for larger changes, and every commit signed off (DCO).
+
 ## License
 
 MIT. The driver jar bundles Apache Arrow's Flight SQL JDBC driver (Apache License 2.0) unchanged.
