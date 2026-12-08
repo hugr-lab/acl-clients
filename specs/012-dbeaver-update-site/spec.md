@@ -27,6 +27,11 @@ updates against, nothing to list on the Eclipse Marketplace, and unsigned conten
   what the `dbeaver` job uploaded.
 - **Then** (the owner's): an Eclipse Marketplace listing naming the update site, as other DBeaver plugins have; the
   driver in DBeaver's own driver list once it is on Maven Central (a PR to dbeaver/dbeaver).
+- **The listing** (addendum, 2026-12-08): the plugin is **Hugr Platform for DBeaver** (the owner's name - the feature's
+  label, the update site's page, the README; it works with a standalone duckdb-acl node too). What the listing says,
+  field by field, and its pictures are `dbeaver/marketplace/` - the screenshots taken by a UI test
+  (`MarketplaceScreenshots`, skipped unless `ACL_SCREENSHOTS` names where they go) against a dev node, so they are
+  taken again, never drawn by hand.
 
 ## Tests
 
