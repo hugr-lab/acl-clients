@@ -86,10 +86,11 @@ definition, with the Generic provider's settings that fit the node: functions li
 procedures, and the active catalog switched with `USE` (spec 006). The tree DBeaver shows is the
 principal's own: catalogs, nested schemas (`raw.eu`), tables and views with their comments, columns
 with duckdb's types (`STRUCT(...)`, `VARCHAR[]`), and table functions with their parameters and result
-columns. A second connection with `acl.mode=manage` runs management SQL (`ACL ...`) as typed, and
-`acl.mode=native` native SQL (`ACL NATIVE ...`) - the node decides by the principal's scope. A `USE`
-is the session's in every mode (the tree is always virtual), so switching the active catalog works in
-each.
+columns. A second connection with `acl.mode=manage` runs management SQL (`ACL ...`) as typed. In a
+plain connection a passthrough administrator writes `ACL NATIVE` before a statement that must run on the
+node's physical databases - the break-glass door. `acl.mode=native` is a native connection (duckdb-acl spec
+201): the node's physical catalog as it is - statements, the tree and `USE` alike - and the passthrough
+scope's alone: the node refuses the connect to anyone else.
 
 ## License
 

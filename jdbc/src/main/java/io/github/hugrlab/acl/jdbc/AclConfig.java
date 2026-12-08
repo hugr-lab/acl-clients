@@ -65,6 +65,9 @@ final class AclConfig {
 	// (the header below), so a session the door seats afresh is in the mode again; a refusal fails the connect
 	static final String VIEW_AS = "acl.viewAs";
 	static final String VIEW_AS_HEADER = "x-acl-view-as";
+	// duckdb-acl spec 201: a native connection says so on every call - it sees the node's physical catalog as it is
+	// (statements, the tree, USE), and the node refuses it to a principal without the passthrough scope
+	static final String STATEMENT_MODE_HEADER = "x-acl-statement-mode";
 	static final String NESTED = "nested";
 	static final Set<String> OWN = Set.of(FLOW, ISSUER, CLIENT_ID, CLIENT, SCOPE, TOKEN, USER, PASSWORD, TOKEN_CACHE,
 	    TOKEN_CACHE_FILE, LOGIN_TIMEOUT, REDIRECT_PORT, DISCOVERY, LINEAGE_FROM_ENV, CATALOG, SCHEMA, MODE, VIEW_AS, NESTED);
@@ -156,6 +159,9 @@ final class AclConfig {
 		if (viewAs != null) {
 			// an unknown property is a call header to Arrow's driver: on every call, percent-encoded (headers are ASCII)
 			passthrough.setProperty(VIEW_AS_HEADER, percentEncode(viewAs));
+		}
+		if (mode == Mode.NATIVE) {
+			passthrough.setProperty(STATEMENT_MODE_HEADER, "native");
 		}
 		if (parseBool(all.getProperty(LINEAGE_FROM_ENV, "true"))) {
 			fromEnv(PARENT_HEADER, PARENT_ENV, env);

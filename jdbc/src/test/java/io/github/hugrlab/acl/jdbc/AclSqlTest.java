@@ -23,14 +23,15 @@ class AclSqlTest {
 	void modesPrefix() {
 		assertEquals("SELECT 1", AclSql.prefix(Mode.DATA, "SELECT 1"));
 		assertEquals("ACL CREATE VIRTUAL CATALOG c", AclSql.prefix(Mode.MANAGE, "CREATE VIRTUAL CATALOG c"));
-		assertEquals("ACL NATIVE   SELECT 1", AclSql.prefix(Mode.NATIVE, "  SELECT 1"));
+		assertEquals("  SELECT 1", AclSql.prefix(Mode.NATIVE, "  SELECT 1"));
 	}
 
-	// native: the prefix goes in front of the text as written - duckdb's parser reads the comments
+	// native: a native connection says so on every call (duckdb-acl spec 201) - its text goes as written, every
+	// statement of it native
 	@Test
-	void nativeKeepsTheTextAsWritten() {
-		assertEquals("ACL NATIVE -- why\n/* how */ SELECT 1", AclSql.prefix(Mode.NATIVE, "-- why\n/* how */ SELECT 1"));
-		assertEquals("ACL NATIVE /* c */ UPDATE t SET x = 1", AclSql.prefix(Mode.NATIVE, "/* c */ UPDATE t SET x = 1"));
+	void nativeSendsTheTextAsWritten() {
+		assertEquals("-- why\n/* how */ SELECT 1", AclSql.prefix(Mode.NATIVE, "-- why\n/* how */ SELECT 1"));
+		assertEquals("SELECT 1; UPDATE t SET x = 1", AclSql.prefix(Mode.NATIVE, "SELECT 1; UPDATE t SET x = 1"));
 	}
 
 	// manage: the node's management grammar reads no comment - whole leading comments go
@@ -44,8 +45,7 @@ class AclSqlTest {
 	@Test
 	void lineCommentEndsAtCarriageReturn() {
 		assertEquals("ACL UPDATE t SET x=1", AclSql.prefix(Mode.MANAGE, "-- note\rUPDATE t SET x=1"));
-		assertEquals("ACL NATIVE -- note\rUPDATE t SET x=1", AclSql.prefix(Mode.NATIVE, "-- note\rUPDATE t SET x=1"));
-		assertEquals("-- note\rACL x", AclSql.prefix(Mode.NATIVE, "-- note\rACL x"), "ACL after the comment");
+		assertEquals("-- note\rACL x", AclSql.prefix(Mode.MANAGE, "-- note\rACL x"), "ACL after the comment");
 		assertEquals("-- note\rUSE sales", AclSql.prefix(Mode.MANAGE, "-- note\rUSE sales"));
 	}
 
@@ -53,20 +53,19 @@ class AclSqlTest {
 	@Test
 	void nestedCommentsNeverUnhideText() {
 		String hidden = "/* /* */ ACL NATIVE DROP TABLE t; /* */ SELECT 1";
-		assertEquals("ACL NATIVE " + hidden, AclSql.prefix(Mode.NATIVE, hidden));
 		assertEquals("ACL " + hidden, AclSql.prefix(Mode.MANAGE, hidden), "nothing to strip: prefixed as written");
 		assertFalse(AclSql.containsUse("/* /* */ USE x; /* */"));
 		assertEquals(List.of(), AclSql.statementStarts(hidden));
 		// a statement of only comments is still sent, prefixed
-		assertEquals("ACL NATIVE -- only a note", AclSql.prefix(Mode.NATIVE, "-- only a note"));
+		assertEquals("ACL -- only a note", AclSql.prefix(Mode.MANAGE, "-- only a note"));
 	}
 
 	@Test
 	void anExplicitPrefixIsKept() {
 		assertEquals("ACL NATIVE SELECT 1", AclSql.prefix(Mode.MANAGE, "ACL NATIVE SELECT 1"));
-		assertEquals("acl GRANT x", AclSql.prefix(Mode.NATIVE, "acl GRANT x"));
+		assertEquals("acl GRANT x", AclSql.prefix(Mode.MANAGE, "acl GRANT x"));
 		assertEquals("/* c */ ACL NATIVE SELECT 1", AclSql.prefix(Mode.MANAGE, "/* c */ ACL NATIVE SELECT 1"));
-		assertEquals("ACL NATIVE acl_x()", AclSql.prefix(Mode.NATIVE, "acl_x()"), "a name starting acl is no prefix");
+		assertEquals("ACL acl_x()", AclSql.prefix(Mode.MANAGE, "acl_x()"), "a name starting acl is no prefix");
 	}
 
 	// owner, 2026-10-09: the session's catalog is virtual in every mode; a physical USE is written ACL NATIVE USE
@@ -80,8 +79,8 @@ class AclSqlTest {
 		assertEquals("ACL NATIVE USE memory", AclSql.prefix(Mode.MANAGE, "ACL NATIVE USE memory"));
 		// only as the one statement: a batch is prefixed as a whole
 		assertEquals("ACL USE x; GRANT CATALOG c TO ROLE r", AclSql.prefix(Mode.MANAGE, "USE x; GRANT CATALOG c TO ROLE r"));
-		assertEquals("ACL NATIVE USE x; DROP TABLE t", AclSql.prefix(Mode.NATIVE, "USE x; DROP TABLE t"));
-		assertEquals("ACL NATIVE user_table", AclSql.prefix(Mode.NATIVE, "user_table"));
+		// a native connection's text goes as written: the connection is native, not its text
+		assertEquals("USE x; DROP TABLE t", AclSql.prefix(Mode.NATIVE, "USE x; DROP TABLE t"));
 	}
 
 	@Test

@@ -17,9 +17,10 @@ import java.sql.Statement;
  * (duckdb-acl spec 114) - Arrow sends Flight {@code SetSessionOptions}, which the door refuses;
  * {@code getCatalog} / {@code getSchema} read {@code current_database()} / {@code current_schema()},
  * kept until a {@code USE} through any statement of this connection.
- * <li>{@code acl.mode} sends every statement as data, management ({@code ACL }) or native
- * ({@code ACL NATIVE }) SQL. The metadata listings are never prefixed: the tree is always the
- * principal's virtual catalog.
+ * <li>{@code acl.mode} sends every statement as data or management ({@code ACL }) SQL; {@code native} is a
+ * native connection (duckdb-acl spec 201: {@code x-acl-statement-mode: native} on every call) - the node's
+ * physical catalog as it is, statements and tree alike, the passthrough scope's alone (the node refuses the
+ * connect to anyone else). Data and management connections' trees are the principal's virtual catalog.
  * <li>{@code acl.viewAs} declares the view-as mode on every call ({@code x-acl-view-as}, duckdb-acl spec 120.3), so a
  * session the door seats afresh is in it again; the connect makes one call, and a refusal fails it.
  * <li>results carry duckdb's types ({@link AclResultSet}).

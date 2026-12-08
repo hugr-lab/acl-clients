@@ -11,8 +11,9 @@ final class AclSql {
 
 	/**
 	 * The statement as the connection's mode sends it (spec 006): {@code data} unchanged, {@code manage}
-	 * behind {@code ACL }, {@code native} behind {@code ACL NATIVE }. The node decides by the principal's
-	 * scope; the driver only says which grammar is meant.
+	 * behind {@code ACL }; {@code native} unchanged too - a native connection says so on every call
+	 * ({@code x-acl-statement-mode}, duckdb-acl spec 201). The node decides by the principal's scope; the
+	 * driver only says which grammar is meant.
 	 *
 	 * <p>Sent as written: a text whose first statement already starts with {@code ACL}, and a text that
 	 * is ONE {@code USE} statement - the session's catalog is virtual in every mode, like the tree and
@@ -24,17 +25,19 @@ final class AclSql {
 	 * never dropped.
 	 */
 	static String prefix(AclConfig.Mode mode, String sql) {
-		if (sql == null || mode == AclConfig.Mode.DATA) {
+		// a native connection is the node's physical catalog on every call (duckdb-acl spec 201's header): its text
+		// goes as written
+		if (sql == null || mode != AclConfig.Mode.MANAGE) {
 			return sql;
 		}
 		int first = skipSpace(sql, 0);
 		if (first < 0 || first >= sql.length()) {
-			return (mode == AclConfig.Mode.MANAGE ? "ACL " : "ACL NATIVE ") + sql; // nothing to read: the node says so
+			return "ACL " + sql; // nothing to read: the node says so
 		}
 		if (startsWithWord(sql, first, "ACL") || isSingleUse(sql)) {
 			return sql;
 		}
-		return mode == AclConfig.Mode.MANAGE ? "ACL " + sql.substring(first) : "ACL NATIVE " + sql;
+		return "ACL " + sql.substring(first);
 	}
 
 	/** True when the text is exactly one statement and that statement is a {@code USE}. */
