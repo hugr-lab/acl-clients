@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duckdb-acl for DBeaver - update site</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 3rem auto; padding: 0 1rem; color: #1b1b1b; }
+  code, pre { font: 14px ui-monospace, monospace; background: #f2f2f2; border-radius: 4px; }
+  code { padding: 0 .25em; } pre { padding: .75em 1em; overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>duckdb-acl for DBeaver</h1>
+<p>The DBeaver plugin of <a href="https://github.com/hugr-lab/acl-clients">acl-clients</a>, version @VERSION@: a
+connection to a duckdb-acl node's Flight SQL door with sign-in, the node's tree, and its administration. This address
+is a p2 update site - DBeaver installs from it and finds updates on it by itself.</p>
+<h2>Install</h2>
+<ol>
+  <li>DBeaver: <b>Help &rarr; Install New Software&hellip;</b></li>
+  <li><b>Work with:</b> paste the address below and press Enter.
+    <pre>https://hugr-lab.github.io/acl-clients/dbeaver/</pre></li>
+  <li>Select <b>duckdb-acl</b>, Next, accept the license (MIT).</li>
+  <li>DBeaver asks whether to trust the PGP key the plugin is signed with. Check its fingerprint:
+    <pre>AE3D 7257 F4FA 2848 A5EF  A042 56AC 9F6F 979E 19EC</pre>
+    (hugr-lab releases, Maven Central signing - the key the JDBC driver on Maven Central is signed with too).</li>
+  <li>Restart DBeaver.</li>
+</ol>
+<p>DBeaver installed in a write-protected folder (Program Files) cannot install plugins - run it from a writable folder.</p>
+</body>
+</html>

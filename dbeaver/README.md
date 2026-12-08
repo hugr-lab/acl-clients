@@ -5,10 +5,14 @@ download, nothing to merge into DBeaver's config.
 
 ## Install
 
-1. Download `acl-dbeaver-<version>.zip` from the [releases](https://github.com/hugr-lab/acl-clients/releases)
-   (its `.sha256` beside it).
-2. DBeaver → **Help → Install New Software… → Add… → Archive…** → the zip → select **duckdb-acl** → Next, accept.
-   The plugin is not signed yet: DBeaver asks to trust unsigned content - accept, then restart DBeaver.
+1. DBeaver → **Help → Install New Software…** → **Work with:** `https://hugr-lab.github.io/acl-clients/dbeaver/`
+   (spec 012: the update site - DBeaver finds the plugin's updates there by itself) → select **duckdb-acl** → Next,
+   accept the license.
+2. DBeaver asks whether to trust the PGP key the plugin is signed with: its fingerprint is
+   `AE3D 7257 F4FA 2848 A5EF  A042 56AC 9F6F 979E 19EC` (hugr-lab releases - the key the JDBC driver on Maven Central
+   is signed with too). Trust it, then restart DBeaver.
+   Offline, or for a release candidate: `acl-dbeaver-<version>.zip` from the
+   [releases](https://github.com/hugr-lab/acl-clients/releases) (its `.sha256` beside it) - **Add… → Archive…**.
 3. **New Database Connection → duckdb-acl**: host and port of the node's Flight SQL door (the template says 32800,
    `dev/node.sh`'s port - your node's is its operator's choice).
    - **Sign-in**: leave user and password empty for the browser sign-in (the IdP's own page; nothing is stored by
