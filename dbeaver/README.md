@@ -26,6 +26,13 @@ nothing to merge into DBeaver's config.
 
 Built against DBeaver CE 26.2.2 (Java 21).
 
+## In DBeaver's own list
+
+DBeaver's New Connection dialog will list **Hugr Platform** once DBeaver carries its generic entry (spec 013, a PR to
+DBeaver): DBeaver downloads the driver from Maven Central, sign-in works, the tree is DBeaver's generic one. With this
+plugin installed, that entry - and every connection made with it - is the plugin's own driver: the node's tree, Access
+control, view-as.
+
 ## What you get
 
 - The node's tree as the signed-in principal sees it: catalogs, schemas nested by their path (`raw` → `eu`),

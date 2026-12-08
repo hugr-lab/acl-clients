@@ -27,6 +27,23 @@ public class PluginLoadedTest {
 		assertEquals("io.github.hugrlab.acl.jdbc.AclDriver", driver.getDriverClassName());
 	}
 
+	/**
+	 * Spec 013: the driver replaces DBeaver's generic Hugr Platform driver - the declaration always; the link itself
+	 * where the DBeaver release has that driver (a release before it has nothing to replace).
+	 */
+	@Test
+	public void theDriverReplacesDbeaversGenericEntry() {
+		org.jkiss.dbeaver.registry.driver.DriverDescriptor driver = (org.jkiss.dbeaver.registry.driver.DriverDescriptor)
+		    DataSourceProviderRegistry.getInstance().getDataSourceProvider("duckdb_acl").getDriver("duckdb_acl_jdbc");
+		assertTrue(driver.getDriverReplacementsInfo().toString(), driver.getDriverReplacementsInfo().stream()
+		               .anyMatch(r -> "generic".equals(r.getFirst()) && "hugr_platform".equals(r.getSecond())));
+		DataSourceProviderDescriptor generic = DataSourceProviderRegistry.getInstance().getDataSourceProvider("generic");
+		DBPDriver entry = generic == null ? null : generic.getOriginalDriver("hugr_platform");
+		if (entry != null) {
+			assertEquals("DBeaver's entry is this plugin's driver", driver, entry.getReplacedBy());
+		}
+	}
+
 	/** Spec 008.1: the grammar's templates are in DBeaver's store, for this connection type. */
 	@Test
 	public void theGrammarTemplatesAreLoaded() {
