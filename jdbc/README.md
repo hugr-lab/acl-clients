@@ -174,10 +174,10 @@ Push a tag `v<major>.<minor>.<patch>` (for example `v0.1.0`). `.github/workflows
    are the jar with its dependencies in the pom, the `all` classifier, sources and javadoc, all
    signed.
 
-The Central step runs only once the repository has four secrets, and says it was skipped until then:
+The Central step runs only once the repository sees four secrets, and says it was skipped until then:
 
-- `CENTRAL_USERNAME` / `CENTRAL_PASSWORD`: a user token from central.sonatype.com, whose account has
-  verified the namespace `io.github.hugr-lab` (via the GitHub organization);
+- `MAVEN_USERNAME` / `MAVEN_PASSWORD` (the organization's): a user token from central.sonatype.com, whose
+  account has verified the namespace `io.github.hugr-lab` (via the GitHub organization);
 - `GPG_PRIVATE_KEY`: an armored private key whose public half is on a keyserver
   (`keys.openpgp.org`);
 - `GPG_PASSPHRASE`: that key's passphrase.
