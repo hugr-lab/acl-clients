@@ -4,18 +4,18 @@
      (bundled), a meta model and a dialect of our own, as DBeaver's own DuckDB plugin is made -->
 <plugin>
 	<extension point="org.jkiss.dbeaver.dataSourceProvider">
-		<dataSourceType id="duckdb_acl" label="duckdb-acl" description="duckdb-acl node"
-		                dataSourceInformation="A duckdb-acl node: its Flight SQL door, OAuth sign-in"
+		<dataSourceType id="duckdb_acl" label="Hugr Platform" description="Hugr Platform node (duckdb-acl)"
+		                dataSourceInformation="A Hugr Platform or duckdb-acl node: its Flight SQL door, OAuth sign-in"
 		                icon="platform:/plugin/io.github.hugrlab.acl.dbeaver/icons/acl_icon.png"
 		                iconBig="platform:/plugin/io.github.hugrlab.acl.dbeaver/icons/acl_icon_big.png"/>
 		<datasource
 		        class="org.jkiss.dbeaver.ext.acl.model.AclDataSourceProvider"
-		        description="duckdb-acl node (Flight SQL door)"
+		        description="Hugr Platform node (duckdb-acl, Flight SQL door)"
 		        id="duckdb_acl"
 		        dataSourceType="duckdb_acl"
 		        parent="generic"
 		        inheritProviderProperties="true"
-		        label="duckdb-acl"
+		        label="Hugr Platform"
 		        icon="platform:/plugin/io.github.hugrlab.acl.dbeaver/icons/acl_icon.png"
 		        dialect="duckdb_acl">
 			<!-- The node's tree (Generic's, 26.2, cut to what a duckdb-acl node has). No visibleIf: DBeaver evaluates those
@@ -182,18 +182,21 @@
 			<drivers managable="true">
 				<driver
 				        id="duckdb_acl_jdbc"
-				        label="duckdb-acl"
+				        label="Hugr Platform"
 				        class="io.github.hugrlab.acl.jdbc.AclDriver"
 				        sampleURL="jdbc:acl://{host}:{port}"
 				        defaultHost="localhost"
-				        defaultPort="32800"
+				        defaultPort="32010"
 				        webURL="https://github.com/hugr-lab/acl-clients"
-				        description="duckdb-acl node: Flight SQL door, OAuth sign-in"
+				        description="Hugr Platform node (duckdb-acl): Flight SQL door, OAuth sign-in"
 				        supportedConfigurationTypes="MANUAL,URL"
 				        anonymous="true"
 				        categories="sql,analytic"
 				        icon="platform:/plugin/io.github.hugrlab.acl.dbeaver/icons/acl_icon.png"
 				        iconBig="platform:/plugin/io.github.hugrlab.acl.dbeaver/icons/acl_icon_big.png">
+					<!-- spec 013: DBeaver's own list has this node as a generic driver (the driver from Maven Central);
+					     with the plugin installed, that entry and the connections made with it are this driver's -->
+					<replace provider="generic" driver="hugr_platform"/>
 					<file type="jar" path="bundle:/io.github.hugrlab.acl.jdbc"/>
 					<!-- spec 006's drivers.xml: functions listed by getFunctions and getProcedures; the active
 					     catalog is the session's USE (duckdb-acl spec 114) -->
