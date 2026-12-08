@@ -61,7 +61,8 @@ or later.
 
 ## Pictures
 
-- `logo.png` - the listing's logo (square, at least 150 x 150).
+- `logo.png` - the listing's logo, 600 x 600: the hugr wordmark of hugr-lab.com (`static/assets/img/hugr-logo.svg`)
+  centred on white, drawn by a headless browser.
 - `screenshots/` - what the listing shows, in this order (1440 wide, DBeaver's dark theme on macOS):
   1. `01-tree.png` - a principal's connection: the catalog as the role sees it, and a table's data with its masked
      column (`ssn` reads `***`).
