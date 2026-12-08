@@ -9,4 +9,54 @@
 	</parent>
 	<artifactId>io.github.hugrlab.acl.dbeaver.site</artifactId>
 	<packaging>eclipse-repository</packaging>
+
+	<profiles>
+		<!-- spec 012: the release's p2 repository is PGP-signed (p2's own signatures, Eclipse 4.21+): DBeaver shows the
+		     key's fingerprint on install and asks to trust it. gpg signs with the key the release imported into its
+		     keyring (gpg.keyname, the fingerprint); the passphrase from the environment (MAVEN_GPG_PASSPHRASE) - never a
+		     file, never the command line -->
+		<profile>
+			<id>sign</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.eclipse.tycho</groupId>
+						<artifactId>tycho-gpg-plugin</artifactId>
+						<version>${tycho.version}</version>
+						<executions>
+							<execution>
+								<id>pgp-sign</id>
+								<phase>package</phase>
+								<goals>
+									<goal>sign-p2-artifacts</goal>
+								</goals>
+								<configuration>
+									<bestPractices>true</bestPractices>
+									<gpgArguments>
+										<arg>--pinentry-mode</arg>
+										<arg>loopback</arg>
+									</gpgArguments>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<!-- the zip again, after the signatures: the default archive ran before them -->
+						<groupId>org.eclipse.tycho</groupId>
+						<artifactId>tycho-p2-repository-plugin</artifactId>
+						<version>${tycho.version}</version>
+						<executions>
+							<execution>
+								<id>archive-signed</id>
+								<phase>package</phase>
+								<goals>
+									<goal>archive-repository</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 </project>

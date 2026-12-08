@@ -83,12 +83,22 @@ jobs:
           esac
           (cd jdbc && mvn -B -q versions:set -DnewVersion="$v" -DgenerateBackupPoms=false)
           (cd dbeaver && mvn -B -q org.eclipse.tycho:tycho-versions-plugin:5.0.4:set-version -DnewVersion="$osgi")
-      - name: Build, unit tests, install check
+      - name: Build, unit tests, install check (signed with the release key - spec 012)
         env:
           GH_TOKEN: ${{ github.token }}
+          GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgtk-3-0t64 > /dev/null
-          xvfb-run -a dbeaver/build.sh clean verify -DskipUITests=true
+          sign=""
+          if [ -n "$GPG_KEY" ]; then
+            echo "$GPG_KEY" | gpg --batch --import
+            fpr=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}')
+            sign="-Psign -Dgpg.keyname=$fpr"
+          else
+            echo "::warning::the p2 repository is not signed: GPG_PRIVATE_KEY / GPG_PASSPHRASE are not set"
+          fi
+          xvfb-run -a dbeaver/build.sh clean verify -DskipUITests=true $sign
           xvfb-run -a dbeaver/install-check.sh
       - name: The zipped p2 repository onto the release
         env:
@@ -98,3 +108,31 @@ jobs:
           mv dbeaver/io.github.hugrlab.acl.dbeaver.site/target/io.github.hugrlab.acl.dbeaver.site-*.zip "$zip"
           sha256sum "$zip" | sed 's|.*/||' > "$zip.sha256"
           gh release upload "$GITHUB_REF_NAME" "$zip" "$zip.sha256" -R "$GITHUB_REPOSITORY"
+      # spec 012: a final release (no `-` in the tag) is the update site DBeaver installs from and updates against -
+      # https://hugr-lab.github.io/acl-clients/dbeaver/ (Help -> Install New Software); an rc stays a zip on its release
+      - name: The update site's pages
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          mkdir -p site/dbeaver
+          cp -R dbeaver/io.github.hugrlab.acl.dbeaver.site/target/repository/. site/dbeaver/
+          sed "s|@VERSION@|${GITHUB_REF_NAME#v}|g" dbeaver/update-site.html > site/index.html
+          cp site/index.html site/dbeaver/index.html
+      - uses: actions/upload-pages-artifact@v3
+        if: ${{ !contains(github.ref_name, '-') }}
+        with:
+          path: site
+
+  # spec 012: the update site on GitHub Pages - the repository's Pages source is "GitHub Actions"
+  pages:
+    needs: dbeaver
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}dbeaver/
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
