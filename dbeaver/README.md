@@ -1,7 +1,7 @@
 # Hugr Platform for DBeaver
 
 A DBeaver plugin (spec 007): Hugr Platform's data nodes - and a standalone duckdb-acl node, the platform's open-source
-access-control core - as a connection type of its own (**duckdb-acl**), with the driver inside: nothing to download,
+access-control core - as a connection type of its own (**Hugr Platform**), with the driver inside: nothing to download,
 nothing to merge into DBeaver's config.
 
 ## Install
@@ -15,8 +15,8 @@ nothing to merge into DBeaver's config.
    is signed with too). Trust it, then restart DBeaver.
    Offline, or for a release candidate: `acl-dbeaver-<version>.zip` from the
    [releases](https://github.com/hugr-lab/acl-clients/releases) (its `.sha256` beside it) - **Add… → Archive…**.
-3. **New Database Connection → duckdb-acl**: host and port of the node's Flight SQL door (the template says 32800,
-   `dev/node.sh`'s port - your node's is its operator's choice).
+3. **New Database Connection → Hugr Platform**: host and port of the node's Flight SQL door (the template says
+   32010, the platform's front - a standalone node's is its operator's choice; `dev/node.sh` serves 32800).
    - **Sign-in**: leave user and password empty for the browser sign-in (the IdP's own page; nothing is stored by
      DBeaver), or enter them for the door's password sign-in. With "Save password" on, DBeaver keeps that password
      in its own credentials store - prefer the browser sign-in, or turn on DBeaver's secure storage.
