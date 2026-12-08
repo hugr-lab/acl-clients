@@ -182,5 +182,11 @@ The Central step runs only once the repository sees four secrets, and says it wa
   (`keys.openpgp.org`);
 - `GPG_PASSPHRASE`: that key's passphrase.
 
+The signing key (2026-12-08) is `hugr-lab releases (Maven Central signing)`, RSA 4096, sign only, fingerprint
+`AE3D 7257 F4FA 2848 A5EF  A042 56AC 9F6F 979E 19EC`, expiring 2028-12-08; its public half is on keyserver.ubuntu.com
+and keys.openpgp.org. The two GPG secrets are this repository's, and the private key is kept nowhere else - to rotate,
+make a new key, send its public half to both keyservers and replace the two secrets (an artifact already on Central
+keeps the signature it was published with).
+
 Once the driver is on Central, DBeaver can add it by its Maven coordinates (Driver Manager →
 Libraries → Add Artifact) and offers updates by itself.
