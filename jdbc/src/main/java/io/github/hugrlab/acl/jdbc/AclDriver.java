@@ -89,8 +89,9 @@ public final class AclDriver implements Driver {
 		    "The catalog to start in (USE <catalog> once connected); default: the principal's main catalog"));
 		out.add(property(AclConfig.SCHEMA, null, "The schema to start in (USE SCHEMA <schema> once connected)"));
 		out.add(property(AclConfig.MODE, "data",
-		    "What every statement is sent as: data (as written), manage (ACL <statement>), native (ACL NATIVE "
-		        + "<statement>); the node decides by the principal's scope. Metadata is always the virtual catalog's",
+		    "What every statement is sent as: data (as written) or manage (ACL <statement>), the virtual catalog's "
+		        + "metadata; native is a native connection - the node's physical catalog as it is, statements and "
+		        + "metadata alike, the passthrough scope's alone (refused at connect otherwise)",
 		    "data", "manage", "native"));
 		out.add(property(AclConfig.VIEW_AS, null,
 		    "View the catalog as this role (an administrator's connection, the policy bundle): metadata only, declared "

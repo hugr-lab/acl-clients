@@ -72,7 +72,8 @@ class AclConnectionTest {
 		assertEquals(List.of("SELECT 1"), plain.sent);
 		FakeArrow nativeArrow = node(new AtomicReference<>("sales"));
 		new AclConnection(nativeArrow.connection(), Mode.NATIVE, false).createStatement().execute("SELECT 1");
-		assertEquals(List.of("ACL NATIVE SELECT 1"), nativeArrow.sent);
+		// a native connection says so on every call (its header, AclConfig) - its statements go as written
+		assertEquals(List.of("SELECT 1"), nativeArrow.sent);
 	}
 
 	@Test

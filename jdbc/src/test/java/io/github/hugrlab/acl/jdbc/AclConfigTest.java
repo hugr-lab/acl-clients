@@ -43,6 +43,20 @@ class AclConfigTest {
 		assertNull(out.getProperty("tokenCache"));
 	}
 
+	// duckdb-acl spec 201: a native connection says so on every call - an unknown property is Arrow's call header
+	@Test
+	void aNativeConnectionDeclaresItselfOnEveryCall() throws SQLException {
+		Properties info = new Properties();
+		info.setProperty("acl.mode", "native");
+		Properties out = AclConfig.parse("jdbc:acl://door:1", info).delegateProperties("t");
+		assertEquals("native", out.getProperty("x-acl-statement-mode"));
+		for (String mode : new String[] {"data", "manage"}) {
+			info.setProperty("acl.mode", mode);
+			assertNull(AclConfig.parse("jdbc:acl://door:1", info).delegateProperties("t").getProperty("x-acl-statement-mode"),
+			    mode + " connections declare nothing");
+		}
+	}
+
 	// spec 006: Arrow would send catalog as SetSessionOptions, which the door refuses - ours, applied by USE
 	@Test
 	void catalogSchemaModeAndNestedAreOurs() throws SQLException {

@@ -453,17 +453,14 @@ class LiveMetadataE2ETest {
 			// `ACL` marker (duckdb-acl spec 117) - and refuses an ordinary role by scope
 			assertTrue(e.getMessage().contains("no ACL administration scope"), e.getMessage());
 		}
-		try (Connection conn = connect("acl.mode", "native"); Statement s = conn.createStatement()) {
-			SQLException e = assertThrows(SQLException.class, () -> s.executeQuery("SELECT 1"));
-			// sent as ACL NATIVE: the node's refusal of native SQL to a principal without passthrough
-			assertTrue(e.getMessage().contains("ACL NATIVE SELECT 1") && e.getMessage().contains("administration scope"),
-			    e.getMessage());
-			// the comment stays in the text after the prefix (duckdb's parser reads it)
-			SQLException commented = assertThrows(SQLException.class, () -> s.executeQuery("/* c */ SELECT 1"));
-			assertTrue(commented.getMessage().contains("ACL NATIVE /* c */ SELECT 1"), commented.getMessage());
-			// a USE is the session's, as written: no passthrough needed
-			s.execute("USE \"inventory\"");
-			assertEquals("inventory", conn.getCatalog());
-		}
+		// a native connection (duckdb-acl spec 201) is the passthrough scope's: the node refuses it to analyst1 - at the
+		// connect, or at the first call after it
+		SQLException refused = assertThrows(SQLException.class, () -> {
+			try (Connection conn = connect("acl.mode", "native"); Statement s = conn.createStatement()) {
+				s.executeQuery("SELECT 1");
+			}
+		});
+		assertTrue(String.valueOf(refused.getMessage()).contains("native needs the passthrough scope")
+		    || String.valueOf(refused.getCause()).contains("native needs the passthrough scope"), refused.toString());
 	}
 }
