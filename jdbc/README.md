@@ -174,13 +174,19 @@ Push a tag `v<major>.<minor>.<patch>` (for example `v0.1.0`). `.github/workflows
    are the jar with its dependencies in the pom, the `all` classifier, sources and javadoc, all
    signed.
 
-The Central step runs only once the repository has four secrets, and says it was skipped until then:
+The Central step runs only once the repository sees four secrets, and says it was skipped until then:
 
-- `CENTRAL_USERNAME` / `CENTRAL_PASSWORD`: a user token from central.sonatype.com, whose account has
-  verified the namespace `io.github.hugr-lab` (via the GitHub organization);
+- `MAVEN_USERNAME` / `MAVEN_PASSWORD` (the organization's): a user token from central.sonatype.com, whose
+  account has verified the namespace `io.github.hugr-lab` (via the GitHub organization);
 - `GPG_PRIVATE_KEY`: an armored private key whose public half is on a keyserver
   (`keys.openpgp.org`);
 - `GPG_PASSPHRASE`: that key's passphrase.
+
+The signing key (2026-12-08) is `hugr-lab releases (Maven Central signing)`, RSA 4096, sign only, fingerprint
+`AE3D 7257 F4FA 2848 A5EF  A042 56AC 9F6F 979E 19EC`, expiring 2028-12-08; its public half is on keyserver.ubuntu.com
+and keys.openpgp.org. The two GPG secrets are this repository's, and the private key is kept nowhere else - to rotate,
+make a new key, send its public half to both keyservers and replace the two secrets (an artifact already on Central
+keeps the signature it was published with).
 
 Once the driver is on Central, DBeaver can add it by its Maven coordinates (Driver Manager →
 Libraries → Add Artifact) and offers updates by itself.
