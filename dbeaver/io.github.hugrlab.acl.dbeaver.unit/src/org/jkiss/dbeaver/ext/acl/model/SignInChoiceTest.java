@@ -30,6 +30,14 @@ public class SignInChoiceTest {
 	}
 
 	@Test
+	public void anIssuersOwnClientIsNamedOnce() {
+		String url = "http://localhost:18070/realms/acl-dev";
+		List<SignInChoice> offered = SignInChoice.offered(
+		    List.of(new AclSignIns.Issuer(url, url, List.of(new AclSignIns.Client(url, "acl-desktop", List.of("authcode"))))));
+		assertEquals(List.of(new SignInChoice(url, url, url + " (authcode)")), offered);
+	}
+
+	@Test
 	public void anIssuerWithoutClientsIsOfferedAsItself() {
 		List<SignInChoice> offered = SignInChoice.offered(List.of(new AclSignIns.Issuer("kc", "https://kc", List.of())));
 		assertEquals(List.of(new SignInChoice("kc", null, "kc")), offered);

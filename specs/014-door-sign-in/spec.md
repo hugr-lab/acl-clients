@@ -84,6 +84,37 @@ Checked on the stand (2026-12-09, cluster node :32800, the driver of acl-clients
 - The plugin: `SignInChoiceTest` (what the picker offers, a saved choice); the build and the unit tests (48/48). The
   UI tests run in CI under Xvfb.
 
+## Addendum (2026-12-09): after the first merge
+
+The owner asked to run the UI tests, and for UI tests of a native user and of two issuers. Running them found three
+faults, now fixed:
+- **A held bearer skipped the certificate check.** Before spec 014 every connection began with discovery at the
+  door, so an untrusted certificate was named there. A bearer cached by a connection that trusted the certificate
+  went straight to Arrow's connect, which says only `UNAVAILABLE: io exception`. Now:
+  - the bearer's key carries the TLS it was earned over (`plain` / `unchecked` / `checked[:roots]`), so one earned
+    unchecked is never handed to a checked connection;
+  - `AclDriver.connect` names a certificate failure at Arrow's connect as `UntrustedDoorException` does.
+  (`LiveConnectionPageTest.theBoxAloneConnectsToASelfSignedNode` caught it.)
+- **The picker's layout.** A one-line hint widened the Sign-in group and pushed **Ask the node** off the page.
+  - The hint now wraps, and the picker has a width of its own.
+  - A pick calls `site.updateButtons()`, so OK can save it.
+  - An issuer's own client, which the door names after the issuer, is labelled once.
+- **Which door to ask.** DBeaver fills the URL from its template even with the port empty. `nodeUrl` takes host and
+  port when both are set, else a URL written whole, else asks for them.
+
+The page's own settings (the TLS box, the picker) load in a `finally` after Generic's. A connection saved with host
+and port but no URL still opens with the TLS box unchecked. That is a DBeaver path, not seen with a connection made
+in its dialog, which saves the URL.
+
+UI tests `LiveSignInTest`, against the stand's cluster node:
+- a node's own user, made by steward1, connects through DBeaver with its user name and password and reads its
+  tenant's rows; a wrong password is refused;
+- with a second issuer (`t014_issuer`, client `t014_tool`, `FLOWS (device)`), **Ask the node** lists it beside the
+  stand's own, and the pick saved with OK reaches the driver as `issuer` / `client`.
+The test's connections have names of its own (`t014 ...`), because the console tests find theirs by name in the
+navigator. A failure closes the dialog it opened. The picker and its button carry SWTBot ids
+(`AclConnectionPage.PICKER_ID` / `ASK_ID`). The whole UI suite passes: 38/38, unit 50/50.
+
 ## Alternatives considered
 
 - **Keep the driver's own IdP password grant beside the node's**, for a node without a password client: rejected by
