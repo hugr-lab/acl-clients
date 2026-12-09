@@ -2,13 +2,10 @@ package io.github.hugrlab.acl.jdbc;
 
 import org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.flight.CallOptions;
 import org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.flight.FlightClient;
-import org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.flight.Location;
 import org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.flight.auth.ClientAuthHandler;
 import org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.memory.RootAllocator;
 
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -18,27 +15,15 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Discovery over the door's own Flight Handshake: payload {@code discover-auth}, answered without
- * authentication (duckdb-acl spec 064). The Flight client is the one Arrow's JDBC driver carries
- * (shaded) - the only place this driver touches its shaded names, pinned with the driver's version.
+ * authentication (duckdb-acl spec 064), on {@link FlightDoor}'s client.
  */
 final class FlightDiscovery implements Discovery {
 	@Override
 	public List<DoorIssuer> discover(AclConfig config) throws IOException {
-		Location location = config.useEncryption ? Location.forGrpcTls(config.host, config.port)
-		                                         : Location.forGrpcInsecure(config.host, config.port);
 		try (RootAllocator allocator = new RootAllocator()) {
-			FlightClient.Builder builder = FlightClient.builder(allocator, location);
-			InputStream roots = null;
-			if (config.useEncryption) {
-				if (config.disableCertificateVerification) {
-					builder.verifyServer(false);
-				} else if (config.tlsRootCerts != null) {
-					roots = new FileInputStream(config.tlsRootCerts);
-					builder.trustedCertificates(roots);
-				}
-			}
+			FlightClient client = FlightDoor.connect(config, allocator);
 			byte[][] answer = new byte[1][];
-			try (FlightClient client = builder.build()) {
+			try {
 				client.authenticate(new ClientAuthHandler() {
 					@Override
 					public void authenticate(ClientAuthSender outgoing, Iterator<byte[]> incoming) {
@@ -57,13 +42,8 @@ final class FlightDiscovery implements Discovery {
 						return new byte[0];
 					}
 				}, CallOptions.timeout(15, TimeUnit.SECONDS));
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				throw new IOException("interrupted", e);
 			} finally {
-				if (roots != null) {
-					roots.close();
-				}
+				FlightDoor.close(client);
 			}
 			return parse(answer[0]);
 		} catch (IOException e) {

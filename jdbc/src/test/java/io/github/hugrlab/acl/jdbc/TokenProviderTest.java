@@ -20,7 +20,31 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class TokenProviderTest {
+	/** The node's password sign-in (spec 014): alice/secret and carol/secret sign in; each call is recorded. */
+	static final class FakeDoor implements DoorSignIn {
+		final List<String> calls = new java.util.concurrent.CopyOnWriteArrayList<>();
+		final java.util.concurrent.atomic.AtomicInteger minted = new java.util.concurrent.atomic.AtomicInteger();
+		long lifetime = 3600;
+
+		@Override
+		public String signIn(AclConfig config) throws AuthException {
+			calls.add(config.user);
+			if (!"secret".equals(config.password)) {
+				throw new AuthException("the node refused the sign-in of " + config.user + ": invalid user or password");
+			}
+			return bearer(config.user, Flows.now() + lifetime, minted.incrementAndGet());
+		}
+
+		/** A ticket-shaped bearer, `acl1.<payload>.<mac>`, its exp in the payload as the node writes it. */
+		static String bearer(String user, long exp, int n) {
+			String payload = "{\"u\":\"" + user + "\",\"exp\":" + exp + ",\"n\":" + n + "}";
+			return "acl1." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+			    payload.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".mac";
+		}
+	}
+
 	FakeIdp idp;
+	FakeDoor door;
 	TestInteraction ui;
 	TokenProvider provider;
 
@@ -28,8 +52,9 @@ class TokenProviderTest {
 	void start() throws IOException {
 		TokenCache.clearMemory();
 		idp = new FakeIdp();
+		door = new FakeDoor();
 		ui = new TestInteraction();
-		provider = new TokenProvider(idp.discovery(), ui);
+		provider = new TokenProvider(idp.discovery(), door, ui);
 		Flows.slowDownStepMillis = 10;
 	}
 
@@ -114,12 +139,49 @@ class TokenProviderTest {
 
 	@Test
 	void passwordAndItsRefusal() throws SQLException {
-		assertTrue(provider.acquire(config("user", "alice", "password", "secret")).startsWith("at-"));
-		assertEquals(List.of("password:alice"), idp.grants);
+		assertTrue(provider.acquire(config("user", "alice", "password", "secret")).startsWith("acl1."));
+		assertEquals(List.of("alice"), door.calls, "the password goes to the node");
+		assertTrue(idp.grants.isEmpty(), "the driver runs no password grant at the IdP");
 		AuthException e = assertThrows(AuthException.class,
 		    () -> provider.acquire(config("user", "bob", "password", "wrong")));
-		assertTrue(e.getMessage().contains("Invalid user credentials"), e.getMessage());
+		assertTrue(e.getMessage().contains("the node refused the sign-in of bob"), e.getMessage());
 		assertTrue(!e.getMessage().contains("wrong"), "the password is never in a message");
+	}
+
+	@Test
+	void aPasswordSignInNeedsNoIssuerNorDiscovery() throws SQLException {
+		TokenProvider blind = new TokenProvider(c -> {
+			throw new IOException("no discovery here");
+		}, door, ui);
+		assertTrue(blind.acquire(config("user", "alice", "password", "secret")).startsWith("acl1."));
+		assertTrue(blind.acquire(config("issuer", "https://other/realms/x", "user", "carol", "password", "secret"))
+		               .startsWith("acl1."),
+		    "the node picks the account: a named issuer is the browser's and device's");
+		assertEquals(List.of("alice", "carol"), door.calls);
+	}
+
+	@Test
+	void theNodesBearerIsKeptUntilItsExp() throws SQLException {
+		String first = provider.acquire(config("user", "alice", "password", "secret"));
+		assertEquals(first, provider.acquire(config("user", "alice", "password", "secret")));
+		assertEquals(List.of("alice"), door.calls, "one password check at the node for both connections");
+		door.lifetime = 10; // under the margin: never handed out again
+		TokenCache.clearMemory();
+		String short1 = provider.acquire(config("user", "alice", "password", "secret"));
+		String short2 = provider.acquire(config("user", "alice", "password", "secret"));
+		assertTrue(!short1.equals(short2), "a bearer about to expire is not reused");
+		assertEquals(3, door.calls.size());
+		assertEquals(0, Tokens.ofBearer("opaque-token").expiresAt(), "a bearer without a readable exp is not kept");
+	}
+
+	@Test
+	void anUnreachableDoorIsTheSignInsError() {
+		TokenProvider down = new TokenProvider(idp.discovery(), c -> {
+			throw new IOException("the door at door:32800 did not answer the sign-in: UNAVAILABLE");
+		}, ui);
+		AuthException e = assertThrows(AuthException.class,
+		    () -> down.acquire(config("user", "alice", "password", "secret")));
+		assertTrue(e.getMessage().contains("did not answer the sign-in"), e.getMessage());
 	}
 
 	@Test
@@ -159,8 +221,8 @@ class TokenProviderTest {
 		provider.acquire(config("user", "alice", "password", "secret"));
 		AuthException e = assertThrows(AuthException.class,
 		    () -> provider.acquire(config("user", "alice", "password", "guess")));
-		assertTrue(e.getMessage().contains("Invalid user credentials"), e.getMessage());
-		assertEquals(List.of("password:alice", "password:alice"), idp.grants, "the IdP judged the second password");
+		assertTrue(e.getMessage().contains("invalid user or password"), e.getMessage());
+		assertEquals(List.of("alice", "alice"), door.calls, "the node judged the second password");
 	}
 
 	@Test
@@ -176,15 +238,15 @@ class TokenProviderTest {
 		provider.acquire(config("user", "alice", "password", "secret"));
 		provider.acquire(config("user", "carol", "password", "secret"));
 		provider.acquire(config("user", "alice", "password", "secret"));
-		assertEquals(List.of("password:alice", "password:carol"), idp.grants,
-		    "carol never gets alice's token; alice's second connection reuses hers");
+		assertEquals(List.of("alice", "carol"), door.calls,
+		    "carol never gets alice's bearer; alice's second connection reuses hers");
 	}
 
 	@Test
 	void noCacheMeansEveryConnectionSignsIn() throws SQLException {
 		provider.acquire(config("user", "alice", "password", "secret", "tokenCache", "none"));
 		provider.acquire(config("user", "alice", "password", "secret", "tokenCache", "none"));
-		assertEquals(2, idp.grants.size());
+		assertEquals(2, door.calls.size());
 	}
 
 	@Test
@@ -227,39 +289,43 @@ class TokenProviderTest {
 	@Test
 	void theIssuerIsTheDoorsUnlessNamed() throws SQLException {
 		AuthException e = assertThrows(AuthException.class,
-		    () -> provider.acquire(config("issuer", "https://other/realms/x", "user", "a", "password", "secret")));
+		    () -> provider.acquire(config("flow", "authcode", "issuer", "https://other/realms/x")));
 		assertTrue(e.getMessage().contains("does not trust"), e.getMessage());
-		provider.acquire(config("issuer", idp.issuer + "/", "user", "alice", "password", "secret"));
-		assertEquals(List.of("password:alice"), idp.grants, "a trailing slash names the same issuer");
+		provider.acquire(config("flow", "authcode", "issuer", idp.issuer + "/"));
+		assertEquals(List.of("authcode"), idp.grants, "a trailing slash names the same issuer");
 	}
 
 	@Test
 	void withoutDiscoveryTheConnectionNamesIssuerAndClient() throws SQLException {
 		TokenProvider blind = new TokenProvider(c -> {
 			throw new IOException("no discovery here");
-		}, ui);
-		AuthException e = assertThrows(AuthException.class,
-		    () -> blind.acquire(config("user", "alice", "password", "secret")));
+		}, door, ui);
+		AuthException e = assertThrows(AuthException.class, () -> blind.acquire(config("flow", "authcode")));
 		assertTrue(e.getMessage().contains("set the issuer and clientId"), e.getMessage());
-		blind.acquire(config("issuer", idp.issuer, "clientId", FakeIdp.CLIENT, "user", "alice", "password", "secret"));
-		assertEquals(List.of("password:alice"), idp.grants);
+		blind.acquire(config("flow", "authcode", "issuer", idp.issuer, "clientId", FakeIdp.CLIENT));
+		assertEquals(List.of("authcode"), idp.grants);
 	}
 
 	@Test
 	void anUntrustedDoorIsNotADiscoveryProblem() {
+		UntrustedDoorException untrustedDoor = new UntrustedDoorException("d", 1, new RuntimeException("io exception",
+		    new javax.net.ssl.SSLHandshakeException("PKIX path building failed")));
 		TokenProvider untrusted = new TokenProvider(c -> {
-			throw new UntrustedDoorException("d", 1, new RuntimeException("io exception",
-			    new javax.net.ssl.SSLHandshakeException("PKIX path building failed")));
+			throw untrustedDoor;
+		}, c -> {
+			throw untrustedDoor;
 		}, ui);
-		AuthException e = assertThrows(AuthException.class,
-		    () -> untrusted.acquire(config("user", "alice", "password", "secret")));
+		AuthException e = assertThrows(AuthException.class, () -> untrusted.acquire(config("flow", "authcode")));
 		assertTrue(e.getMessage().contains("certificate this machine does not trust (PKIX path building failed)"),
 		    e.getMessage());
 		assertTrue(!e.getMessage().contains("set the issuer and clientId"), e.getMessage());
 		// a named issuer does not get past it either
 		assertThrows(AuthException.class,
-		    () -> untrusted.acquire(config("issuer", idp.issuer, "clientId", FakeIdp.CLIENT, "user", "alice", "password",
-		                                   "secret")));
+		    () -> untrusted.acquire(config("flow", "authcode", "issuer", idp.issuer, "clientId", FakeIdp.CLIENT)));
+		// nor does the node's password sign-in
+		AuthException p = assertThrows(AuthException.class,
+		    () -> untrusted.acquire(config("user", "alice", "password", "secret")));
+		assertTrue(p.getMessage().contains("certificate this machine does not trust"), p.getMessage());
 	}
 
 	@Test
@@ -293,7 +359,7 @@ class TokenProviderTest {
 		                             List.of(new DoorIssuer.DoorClient("web", "web-app", List.of("authcode")),
 		                                 new DoorIssuer.DoorClient("desktop", FakeIdp.CLIENT,
 		                                     List.of("authcode", "device"))))),
-		    ui);
+		    door, ui);
 	}
 
 	@Test
@@ -315,19 +381,18 @@ class TokenProviderTest {
 
 	@Test
 	void theConnectionNamesTheIssuerByItsName() throws SQLException {
-		provider.acquire(config("issuer", "kc", "user", "alice", "password", "secret"));
-		assertEquals(List.of("password:alice"), idp.grants);
+		provider.acquire(config("flow", "authcode", "issuer", "kc"));
+		assertEquals(List.of("authcode"), idp.grants);
 		AuthException e = assertThrows(AuthException.class,
-		    () -> provider.acquire(config("issuer", "elsewhere", "user", "alice", "password", "secret")));
+		    () -> provider.acquire(config("flow", "authcode", "issuer", "elsewhere")));
 		assertTrue(e.getMessage().contains("does not trust the issuer elsewhere"), e.getMessage());
 	}
 
 	@Test
 	void anIssuerWithoutClientsNamesTheWayOut() {
 		TokenProvider bare = new TokenProvider(
-		    config -> List.of(new DoorIssuer("kc", idp.issuer, null, null, null, List.of())), ui);
-		AuthException e = assertThrows(AuthException.class,
-		    () -> bare.acquire(config("user", "alice", "password", "secret")));
+		    config -> List.of(new DoorIssuer("kc", idp.issuer, null, null, null, List.of())), door, ui);
+		AuthException e = assertThrows(AuthException.class, () -> bare.acquire(config("flow", "authcode")));
 		assertTrue(e.getMessage().contains("set the clientId property"), e.getMessage());
 	}
 }

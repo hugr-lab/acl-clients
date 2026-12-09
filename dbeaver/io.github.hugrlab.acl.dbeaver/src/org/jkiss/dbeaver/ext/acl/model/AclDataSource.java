@@ -35,6 +35,9 @@ public class AclDataSource extends GenericDataSource {
 
 	/** The Main page's "trust the node's certificate" (a provider property - spec 003 addendum). */
 	public static final String PROP_TRUST_CERTIFICATE = "acl.trustCertificate";
+	/** Spec 014: the Main page's identity provider and client of a browser or device sign-in. */
+	public static final String PROP_SIGN_IN_ISSUER = "acl.signInIssuer";
+	public static final String PROP_SIGN_IN_CLIENT = "acl.signInClient";
 
 	private volatile ConsoleInfo console;
 
@@ -65,11 +68,23 @@ public class AclDataSource extends GenericDataSource {
 
 	/**
 	 * What the Main page's choices add to the driver's properties: {@code disableCertificateVerification=true} when it
-	 * trusts the certificate - before the user's own driver properties, which win (DBeaver fills them after these).
+	 * trusts the certificate, and the identity provider it picked as {@code issuer} / {@code client} (spec 014) -
+	 * before the user's own driver properties, which win (DBeaver fills them after these).
 	 */
 	public static java.util.Map<String, String> internalProperties(DBPConnectionConfiguration configuration) {
-		return trustsCertificate(configuration) ? java.util.Map.of("disableCertificateVerification", "true")
-		                                        : java.util.Map.of();
+		java.util.Map<String, String> out = new java.util.HashMap<>();
+		if (trustsCertificate(configuration)) {
+			out.put("disableCertificateVerification", "true");
+		}
+		String issuer = configuration.getProviderProperty(PROP_SIGN_IN_ISSUER);
+		if (issuer != null && !issuer.isEmpty()) {
+			out.put("issuer", issuer);
+			String client = configuration.getProviderProperty(PROP_SIGN_IN_CLIENT);
+			if (client != null && !client.isEmpty()) {
+				out.put("client", client);
+			}
+		}
+		return java.util.Map.copyOf(out);
 	}
 
 	@Override

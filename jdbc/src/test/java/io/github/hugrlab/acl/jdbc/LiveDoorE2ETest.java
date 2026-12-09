@@ -60,7 +60,7 @@ class LiveDoorE2ETest {
 
 	private static AclDriver driver(Interaction interaction) {
 		return new AclDriver(new org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver(),
-		    new TokenProvider(new FlightDiscovery(), interaction));
+		    new TokenProvider(new FlightDiscovery(), new FlightDoorSignIn(), interaction));
 	}
 
 	/** The dev node's certificate is self-signed: without the development switch the driver says so (spec 003 addendum). */
@@ -74,19 +74,45 @@ class LiveDoorE2ETest {
 		assertTrue(!e.getMessage().contains("set the issuer and clientId"), e.getMessage());
 	}
 
+	/** Spec 014: the password goes to the node, which runs the IdP's password grant as its client (spec 064). */
 	@Test
-	void passwordThroughTheDoorsDiscovery() throws SQLException {
+	void anIdpAccountSignsInAtTheNode() throws SQLException {
 		try (Connection conn = driver(new TestInteraction()).connect(URL, props("user", "analyst2", "password", "analyst2-pass"))) {
 			assertEquals(List.of("globex"), tenants(conn));
 		}
 	}
 
 	@Test
-	void aWrongPasswordIsTheIdpsRefusal() {
+	void aWrongPasswordIsTheNodesRefusal() {
 		SQLException e = assertThrows(SQLException.class,
 		    () -> driver(new TestInteraction()).connect(URL, props("user", "analyst2", "password", "nope")));
 		assertEquals("28000", e.getSQLState());
-		assertTrue(e.getMessage().contains("refused the password sign-in"), e.getMessage());
+		assertTrue(e.getMessage().contains("the node refused the sign-in of analyst2"), e.getMessage());
+		assertTrue(!e.getMessage().contains("nope"), "the password is never in a message");
+	}
+
+	/**
+	 * Spec 014: a native user of the node (duckdb-acl spec 192) signs in with the same properties - the IdP never sees
+	 * it. Made and dropped by steward1 (the dev realm's policy administrator); on a cluster node its secret is the
+	 * secrets service's (dev/tresor.sh).
+	 */
+	@Test
+	void aNativeUserSignsInAtTheNode() throws SQLException {
+		String login = "e2e_native_" + Long.toHexString(System.nanoTime());
+		try (Connection admin = driver(new TestInteraction()).connect(URL, props("user", "steward1", "password", "steward1-pass"));
+		     Statement s = admin.createStatement()) {
+			s.execute("CREATE USER " + login + " PASSWORD 'native-pass' ROLES (analyst) CLAIMS (tenant = 'globex')");
+			try {
+				try (Connection conn = driver(new TestInteraction()).connect(URL, props("user", login, "password", "native-pass"))) {
+					assertEquals(List.of("globex"), tenants(conn));
+				}
+				SQLException e = assertThrows(SQLException.class,
+				    () -> driver(new TestInteraction()).connect(URL, props("user", login, "password", "wrong-pass")));
+				assertEquals("28000", e.getSQLState());
+			} finally {
+				s.execute("DROP USER " + login);
+			}
+		}
 	}
 
 	@Test

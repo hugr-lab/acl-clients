@@ -63,7 +63,7 @@ class LiveMetadataE2ETest {
 			p.setProperty(kv[i], kv[i + 1]);
 		}
 		AclDriver driver = new AclDriver(new org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver(),
-		    new TokenProvider(new FlightDiscovery(), new TestInteraction()));
+		    new TokenProvider(new FlightDiscovery(), new FlightDoorSignIn(), new TestInteraction()));
 		return driver.connect(URL, p);
 	}
 

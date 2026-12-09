@@ -17,8 +17,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * A small OIDC provider for the tests: discovery, authorize (redirects straight back with a code,
- * as a signed-in browser would), the device endpoint, and the token endpoint for the password,
- * refresh, device and authorization-code grants. PKCE is checked for real. Every grant is recorded.
+ * as a signed-in browser would), the device endpoint, and the token endpoint for the refresh, device
+ * and authorization-code grants. PKCE is checked for real. Every grant is recorded. The password grant
+ * is the node's (spec 014): one that reaches this IdP from the driver is recorded and refused.
  */
 final class FakeIdp implements AutoCloseable {
 	static final String CLIENT = "acl-desktop";
@@ -100,11 +101,7 @@ final class FakeIdp implements AutoCloseable {
 		switch (grant) {
 		case "password":
 			grants.add("password:" + form.get("username"));
-			if ("secret".equals(form.get("password"))) {
-				issue(ex);
-			} else {
-				json(ex, 401, "{\"error\":\"invalid_grant\",\"error_description\":\"Invalid user credentials\"}");
-			}
+			json(ex, 400, "{\"error\":\"unauthorized_client\",\"error_description\":\"the driver runs no password grant\"}");
 			return;
 		case "refresh_token":
 			grants.add("refresh");

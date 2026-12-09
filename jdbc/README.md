@@ -5,6 +5,14 @@ opens the connection through Apache Arrow's Flight SQL JDBC driver with the toke
 
 ## How a connection gets its token
 
+A **user name and password** sign in at the node (spec 014). The driver sends them to the door's Flight Handshake as
+Basic credentials, and the door answers a bearer. The node first looks for a user of its own (a native user,
+duckdb-acl spec 192), then runs the password grant of an IdP it trusts as one of its clients that allows it
+(duckdb-acl spec 064). No issuer is chosen for this sign-in: the node picks, and the IdP never sees the driver. The
+bearer is kept in memory until its own `exp`, keyed by the node, the user and the password.
+
+The browser and device sign-ins are the IdP's:
+
 1. **Which issuer and client.** The driver asks the door, over its Flight Handshake (`discover-auth`,
    no credentials needed), which OIDC issuers it trusts and, for each, the clients a driver may sign
    in as - a public client id and the flows it runs (duckdb-acl spec 095). It takes the first issuer
@@ -19,7 +27,7 @@ opens the connection through Apache Arrow's Flight SQL JDBC driver with the toke
    | --- | --- | --- |
    | `authcode` | the system browser opens the IdP's login page; the driver catches the redirect on `127.0.0.1` (authorization code + PKCE) | desktop tools - the default when a browser is available |
    | `device` | a small window (or stderr) shows a code to enter at the IdP's page on any device | no browser on this machine |
-   | `password` | the driver runs the IdP's password grant with `user` / `password` | tools that only have those fields, if the IdP allows the grant |
+   | `password` | `user` / `password` go to the node, which signs in its own user or an IdP account (see above) | tools that only have those fields; a node's own users |
    | `token` | `token` is used as given, never refreshed | scripts, a token from elsewhere |
    | `auto` (default) | `token` if set, else `password` if user and password are set, else `authcode` if a browser is available, else `device` | |
 
@@ -39,10 +47,10 @@ the URL.
 | property | default | |
 | --- | --- | --- |
 | `flow` | `auto` | `auto`, `authcode`, `device`, `password`, `token` |
-| `user`, `password` | | for `flow=password` (never passed to the door) |
+| `user`, `password` | | for `flow=password`: sent to the door's Handshake only, over the connection's TLS |
 | `token` | | for `flow=token` |
-| `issuer` | the door's | the OIDC issuer, by URL or by the door's name; must be one the door trusts |
-| `client` | the door's | the door's client to sign in as, by name (`acl_clients()` on the node) |
+| `issuer` | the door's | the OIDC issuer of a browser or device sign-in, by URL or by the door's name; must be one the door trusts. A password sign-in ignores it: the node picks |
+| `client` | the door's | the door's client of a browser or device sign-in, by name (`acl_clients()` on the node) |
 | `clientId` | the door's | a **public** client id of your own instead of the door's clients (no secret lives in a desktop driver) |
 | `scope` | `openid` | |
 | `tokenCache` | `memory` | `memory` (this JVM), `file` (also across restarts), `none`. A password sign-in is kept in memory only, keyed by the password too |

@@ -24,4 +24,16 @@ public class TrustCertificateTest {
 		configuration.removeProviderProperty(AclDataSource.PROP_TRUST_CERTIFICATE);
 		assertEquals(Map.of(), AclDataSource.internalProperties(configuration));
 	}
+
+	/** Spec 014: the Main page's identity provider reaches the driver as issuer / client. */
+	@Test
+	public void theIdentityProviderBecomesTheDriversProperties() {
+		DBPConnectionConfiguration configuration = new DBPConnectionConfiguration();
+		configuration.setProviderProperty(AclDataSource.PROP_SIGN_IN_CLIENT, "desktop");
+		assertEquals("a client without its issuer says nothing", Map.of(), AclDataSource.internalProperties(configuration));
+		configuration.setProviderProperty(AclDataSource.PROP_SIGN_IN_ISSUER, "kc");
+		assertEquals(Map.of("issuer", "kc", "client", "desktop"), AclDataSource.internalProperties(configuration));
+		configuration.removeProviderProperty(AclDataSource.PROP_SIGN_IN_CLIENT);
+		assertEquals(Map.of("issuer", "kc"), AclDataSource.internalProperties(configuration));
+	}
 }

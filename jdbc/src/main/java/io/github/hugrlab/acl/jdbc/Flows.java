@@ -39,17 +39,6 @@ final class Flows {
 		return System.currentTimeMillis() / 1000;
 	}
 
-	static Tokens password(Oidc oidc, String clientId, String scope, String user, String password)
-	    throws AuthException {
-		Map<String, String> form = new LinkedHashMap<>();
-		form.put("grant_type", "password");
-		form.put("client_id", clientId);
-		form.put("username", user);
-		form.put("password", password);
-		form.put("scope", scope);
-		return grant(oidc, form, "the password sign-in");
-	}
-
 	static Tokens refresh(Oidc oidc, String clientId, Tokens previous) throws AuthException {
 		Map<String, String> form = new LinkedHashMap<>();
 		form.put("grant_type", "refresh_token");

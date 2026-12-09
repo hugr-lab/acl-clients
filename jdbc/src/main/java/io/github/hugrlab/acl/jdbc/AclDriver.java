@@ -15,9 +15,10 @@ import java.util.logging.Logger;
 
 /**
  * The duckdb-acl JDBC driver: {@code jdbc:acl://host:port}. It signs the user in - in a browser
- * (authorization code + PKCE), with a device code, with a user name and password, or with a token -
- * and connects through Apache Arrow's Flight SQL driver with the token it obtained. Tokens are kept
- * and refreshed between connections; the door checks the token when a connection is established.
+ * (authorization code + PKCE) or with a device code at the IdP, with a user name and password at the node (a native
+ * user, or an IdP account the node signs in), or with a token - and connects through Apache Arrow's Flight SQL driver
+ * with the token it obtained. Tokens are kept (and an IdP's refreshed) between connections; the door checks the token
+ * when a connection is established.
  */
 public final class AclDriver implements Driver {
 	static final int MAJOR = 0;
@@ -35,7 +36,8 @@ public final class AclDriver implements Driver {
 	private final TokenProvider tokens;
 
 	public AclDriver() {
-		this(new ArrowFlightJdbcDriver(), new TokenProvider(new FlightDiscovery(), Interaction.desktop()));
+		this(new ArrowFlightJdbcDriver(),
+		    new TokenProvider(new FlightDiscovery(), new FlightDoorSignIn(), Interaction.desktop()));
 	}
 
 	AclDriver(Driver delegate, TokenProvider tokens) {
@@ -63,13 +65,15 @@ public final class AclDriver implements Driver {
 	public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
 		List<DriverPropertyInfo> out = new ArrayList<>();
 		out.add(property(AclConfig.FLOW, "auto", "How to sign in: auto (token, else user+password, else browser, else "
-		                                             + "device code), authcode, device, password, token",
+		                                             + "device code), authcode, device, password (at the node: a native "
+		                                             + "user, or an IdP account it signs in), token",
 		    "auto", "authcode", "device", "password", "token"));
 		out.add(property(AclConfig.ISSUER, null,
-		    "The OIDC issuer to sign in with, by URL or by the door's name for it; default: the first the door names "
-		        + "with a client for the flow"));
+		    "The OIDC issuer of a browser or device sign-in, by URL or by the door's name for it; default: the first "
+		        + "the door names with a client for the flow. A password sign-in is the node's: it picks"));
 		out.add(property(AclConfig.CLIENT, null,
-		    "The door's client to sign in as, by name; default: the issuer's first client that runs the flow"));
+		    "The door's client of a browser or device sign-in, by name; default: the issuer's first client that runs "
+		        + "the flow"));
 		out.add(property(AclConfig.CLIENT_ID, null,
 		    "A public OIDC client id to use instead of the door's clients (no discovery needed)"));
 		out.add(property(AclConfig.SCOPE, "openid", "The scopes requested"));

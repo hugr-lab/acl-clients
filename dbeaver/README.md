@@ -18,8 +18,12 @@ nothing to merge into DBeaver's config.
 3. **New Database Connection → Hugr Platform**: host and port of the node's Flight SQL door (the template says
    32010, the platform's front - a standalone node's is its operator's choice; `dev/node.sh` serves 32800).
    - **Sign-in**: leave user and password empty for the browser sign-in (the IdP's own page; nothing is stored by
-     DBeaver), or enter them for the door's password sign-in. With "Save password" on, DBeaver keeps that password
-     in its own credentials store - prefer the browser sign-in, or turn on DBeaver's secure storage.
+     DBeaver), or enter them to sign in at the node: as one of its own users, or with an account of an IdP the node
+     signs in for you (spec 014). With "Save password" on, DBeaver keeps that password in its own credentials store -
+     prefer the browser sign-in, or turn on DBeaver's secure storage.
+   - **Identity provider** (the Sign-in group): for the browser or device sign-in when the node trusts several. **Ask
+     the node** lists every IdP and client it offers. The choice reaches the driver as `issuer` / `client`; a value
+     set on the Driver properties tab wins. The default is the node's first.
    - **TLS**: a node with a certificate your machine does not trust needs it in the system trust store (or its CA
      named by the driver property `tlsRootCerts`). For a self-signed development node (`dev/node.sh`), tick **Trust
      the node's certificate without checking it** under TLS on the Main page - never for a node in production.

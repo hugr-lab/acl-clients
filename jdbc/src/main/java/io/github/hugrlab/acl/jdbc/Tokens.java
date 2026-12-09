@@ -17,6 +17,27 @@ record Tokens(String accessToken, long expiresAt, String refreshToken, long refr
 		    response.text("refresh_token"), refreshIn > 0 ? now + refreshIn : 0);
 	}
 
+	/**
+	 * A bearer the node answered (a JWT, or a native user's ticket {@code acl1.<payload>.<mac>}): both carry their
+	 * {@code exp} in a base64url JSON payload, their second part. Without a readable {@code exp} it is not kept.
+	 */
+	static Tokens ofBearer(String bearer) {
+		long exp = 0;
+		String[] parts = bearer.split("\\.");
+		if (parts.length == 3) {
+			try {
+				byte[] payload = java.util.Base64.getUrlDecoder().decode(parts[1]);
+				Object value = Http.parse(payload).get("exp");
+				if (value instanceof Number n) {
+					exp = n.longValue();
+				}
+			} catch (IllegalArgumentException | java.io.IOException e) {
+				exp = 0; // not a payload we can read: used once, never kept
+			}
+		}
+		return new Tokens(bearer, exp, null, 0);
+	}
+
 	boolean accessUsable(long now) {
 		return accessToken != null && expiresAt > 0 && expiresAt - MARGIN_SECONDS > now;
 	}

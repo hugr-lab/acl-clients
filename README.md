@@ -9,8 +9,9 @@ Any Flight SQL client can connect. The door needs an OIDC access token from an i
 and it offers two ways in:
 
 - **A token** your IdP issued, sent as `authorization: Bearer <token>`.
-- **A user name and password**: the door runs the IdP's password grant itself and hands the token back
-  (Flight's BasicAuth handshake; the issuer needs a `CLIENT ID`, and the door needs TLS).
+- **A user name and password** (Flight's BasicAuth handshake; the door needs TLS). The node signs in one of its own
+  users (duckdb-acl spec 192), else runs the password grant of an IdP it trusts as a client of its own (`CLIENT ID`
+  with `FLOWS (password)`), and hands the bearer back.
 
 The JDBC driver adds the two sign-ins a desktop tool wants: **a browser window** (authorization code
 with PKCE) and **a device code**. It also keeps and refreshes tokens, so nobody pastes a JWT.
@@ -74,7 +75,8 @@ self-signed certificate. Never use it against a real node.
 4. Create a connection with that driver:
    - **Leave user and password empty** to sign in through the browser. DBeaver opens your IdP's login
      page, and after that the connection works like any other.
-   - **Fill in user and password** to use the password sign-in, if your IdP allows it.
+   - **Fill in user and password** to sign in at the node: as one of its own users, or with an account of an IdP
+     the node signs in for you (spec 014).
    - On the **Driver properties** tab, `flow` selects a sign-in explicitly (`authcode`, `device`,
      `password`, `token`). `tokenCache=file` keeps the sign-in across DBeaver restarts. See
      [`jdbc/README.md`](jdbc/README.md) for every property.
