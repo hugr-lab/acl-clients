@@ -77,7 +77,9 @@ final class TokenProvider {
 		if (config.user == null || config.password == null) {
 			throw new AuthException("flow=password needs user and password");
 		}
-		String key = TokenCache.key(config.host + ":" + config.port, "door",
+		// the TLS the bearer was earned over is part of its key: one a door answered while its certificate went unchecked
+		// is never handed to a connection that checks it
+		String key = TokenCache.key(config.host + ":" + config.port + "|" + tlsMode(config), "door",
 		    "user:" + config.user + ":" + sha256(config.password));
 		TokenCache cache = config.cache == AclConfig.Cache.NONE ? new TokenCache.None() : new TokenCache.Memory();
 		synchronized (LOCKS.computeIfAbsent(key, k -> new Object())) {
@@ -190,6 +192,16 @@ final class TokenProvider {
 			}
 			throw new AuthException("could not read the endpoints of " + issuer.issuer() + ": " + e.getMessage(), e);
 		}
+	}
+
+	private static String tlsMode(AclConfig config) {
+		if (!config.useEncryption) {
+			return "plain";
+		}
+		if (config.disableCertificateVerification) {
+			return "unchecked";
+		}
+		return config.tlsRootCerts == null ? "checked" : "checked:" + config.tlsRootCerts;
 	}
 
 	private static String sha256(String text) {

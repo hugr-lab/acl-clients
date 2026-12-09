@@ -2,6 +2,7 @@ package io.github.hugrlab.acl.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -14,12 +15,12 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 class AclDriverTest {
-	static final class Capture implements Driver {
+	static class Capture implements Driver {
 		String url;
 		Properties props;
 
 		@Override
-		public Connection connect(String url, Properties info) {
+		public Connection connect(String url, Properties info) throws SQLException {
 			this.url = url;
 			this.props = info;
 			return null;
@@ -72,6 +73,29 @@ class AclDriverTest {
 		assertEquals("jwt", arrow.props.getProperty("token"));
 		assertEquals("true", arrow.props.getProperty("disableCertificateVerification"));
 		assertNull(driver.connect("jdbc:postgresql://x/y", info), "another driver's URL is not ours");
+	}
+
+	/** Spec 014: with a bearer held, Arrow's connect is the first call to the door - its certificate failure is named. */
+	@Test
+	void anUntrustedCertificateAtArrowsConnectIsNamed() {
+		Driver failing = new Capture() {
+			@Override
+			public Connection connect(String url, Properties info) throws SQLException {
+				throw new SQLException("UNAVAILABLE: io exception",
+				    new RuntimeException(new javax.net.ssl.SSLHandshakeException("PKIX path building failed")));
+			}
+		};
+		AclDriver driver = new AclDriver(failing, new TokenProvider(c -> {
+			throw new AssertionError("a token needs no discovery");
+		}, c -> {
+			throw new AssertionError("a token needs no sign-in at the door");
+		}, new TestInteraction()));
+		Properties info = new Properties();
+		info.setProperty("token", "jwt");
+		SQLException e = assertThrows(SQLException.class, () -> driver.connect("jdbc:acl://door:32800", info));
+		assertTrue(e.getMessage().contains("certificate this machine does not trust (PKIX path building failed)"),
+		    e.getMessage());
+		assertEquals("28000", e.getSQLState());
 	}
 
 	@Test

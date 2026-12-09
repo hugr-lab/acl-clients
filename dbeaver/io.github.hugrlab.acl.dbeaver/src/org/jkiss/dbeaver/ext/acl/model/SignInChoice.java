@@ -29,8 +29,9 @@ public record SignInChoice(String issuer, String client, String label) {
 					continue;
 				}
 				any = true;
-				out.add(new SignInChoice(issuer.key(), client.name(),
-				    issuer.key() + " - " + client.name() + " (" + String.join(", ", flows) + ")"));
+				// an issuer's own client (CREATE ISSUER ... CLIENT ID) is named as the issuer: said once
+				String who = client.name().equals(issuer.key()) ? issuer.key() : issuer.key() + " - " + client.name();
+				out.add(new SignInChoice(issuer.key(), client.name(), who + " (" + String.join(", ", flows) + ")"));
 			}
 			if (!any && issuer.clients().isEmpty()) {
 				out.add(new SignInChoice(issuer.key(), null, issuer.key()));

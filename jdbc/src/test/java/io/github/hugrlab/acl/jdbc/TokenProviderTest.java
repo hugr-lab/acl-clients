@@ -175,6 +175,15 @@ class TokenProviderTest {
 	}
 
 	@Test
+	void aBearerEarnedWithoutTheCertificateCheckIsNotReusedWithIt() throws SQLException {
+		String unchecked = provider.acquire(config("user", "alice", "password", "secret", "disableCertificateVerification",
+		    "true"));
+		String checked = provider.acquire(config("user", "alice", "password", "secret"));
+		assertTrue(!unchecked.equals(checked), "the checked connection signs in again, over the checked channel");
+		assertEquals(List.of("alice", "alice"), door.calls);
+	}
+
+	@Test
 	void anUnreachableDoorIsTheSignInsError() {
 		TokenProvider down = new TokenProvider(idp.discovery(), c -> {
 			throw new IOException("the door at door:32800 did not answer the sign-in: UNAVAILABLE");

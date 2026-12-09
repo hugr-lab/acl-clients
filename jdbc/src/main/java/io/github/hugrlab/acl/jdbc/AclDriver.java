@@ -52,7 +52,17 @@ public final class AclDriver implements Driver {
 		}
 		AclConfig config = AclConfig.parse(url, info);
 		String bearer = tokens.acquire(config);
-		Connection arrow = delegate.connect(config.delegateUrl(), config.delegateProperties(bearer));
+		Connection arrow;
+		try {
+			arrow = delegate.connect(config.delegateUrl(), config.delegateProperties(bearer));
+		} catch (SQLException | RuntimeException e) {
+			// a bearer held from before (spec 014's cache) skips every call to the door until here: the certificate
+			// check is then Arrow's, and is named as such, not as Arrow's "UNAVAILABLE: io exception"
+			if (UntrustedDoorException.isCertificateFailure(e)) {
+				throw new AuthException(new UntrustedDoorException(config.host, config.port, e).getMessage(), e);
+			}
+			throw e;
+		}
 		return arrow == null ? null : new AclConnection(arrow, config);
 	}
 
