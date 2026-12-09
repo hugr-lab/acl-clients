@@ -5,10 +5,14 @@
 # for `duckdb-secrets`, the `client_id` claim that marks a service's token, the realm role `acl_node`, and - as the
 # platform has it (hugr-platform's demo, the owner 2026-10-18) - membership of the group `acl-nodes`, the nodes'
 # principal: every node's identity is in it and the nodes' secrets (native users included - duckdb-acl spec 192) are
-# granted to it. The node is an admin of the service (it creates and grants secrets).
+# granted to it. The nodes' group is a scoped administrator of `acl_user_*` (tresor-server spec 041: the native users
+# the nodes write as themselves, their use granted to the group), never an administrator.
 # Then `ACL_TRESOR=127.0.0.1:8443 ACL_CLUSTER=1 dev/node.sh` attaches it. Holds the service until Ctrl+C.
 #
 #   TRESOR_SERVER=../tresor-server/tresor-server dev/tresor.sh      # a binary; else built from ../../tresor-server
+#   ACL_REPO=<duckdb-acl checkout> dev/tresor.sh                    # from a worktree, where ../../duckdb-acl is not
+# `scoped_admins` needs tresor-server main after 245d002 (spec 041) or its next release: an older binary refuses the
+# configuration. Remove .work/tresor/tresor-server to have it built again.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ACL_REPO="${ACL_REPO:-$HERE/../../duckdb-acl}"
@@ -60,7 +64,8 @@ curl -s -o /dev/null -X POST "$KC/admin/realms/$REALM/groups" -H "$AUTH" -H "Con
 	-d '{"name":"'"$NODES_GROUP"'"}'
 GID=$(curl -sf "$KC/admin/realms/$REALM/groups?search=$NODES_GROUP&exact=true" -H "$AUTH" | json 'd[0]["id"]')
 curl -sf -o /dev/null -X PUT "$KC/admin/realms/$REALM/users/$SA/groups/$GID" -H "$AUTH"
-echo "group:$NODES_GROUP" > "$WORK/nodes-principal" # what dev/node.sh grants the nodes' secrets to
+NODES_PRINCIPAL="group:$NODES_GROUP"
+echo "$NODES_PRINCIPAL" > "$WORK/nodes-principal" # what dev/node.sh grants the nodes' secrets to
 echo "  group $NODES_GROUP: acl-node's service account in it (the nodes' principal)"
 curl -sf "$KC/admin/realms/$REALM/clients/$CID/client-secret" -H "$AUTH" | json 'd["value"]' > "$WORK/acl-node.secret"
 chmod 600 "$WORK/acl-node.secret"
@@ -81,8 +86,14 @@ issuers:
     groups_claim: groups
     service: {claim: client_id}
 policy:
-  # the node manages the cluster's secrets (and native users); it uses what is granted to the nodes' group
-  admins: [client:acl-node]
+  # the nodes write native users as themselves (duckdb-acl spec 192): a scoped administrator of acl_user_* that
+  # grants their use to the nodes' group - never an administrator (tresor-server spec 041, main after 245d002). A
+  # statement under a client's session goes through its delegation, never as the node, so nothing else needs more
+  scoped_admins:
+    - principal: $NODES_PRINCIPAL
+      issuer: $ISSUER
+      names: [acl_user_*]
+      grants: [$NODES_PRINCIPAL]
   actors:
     - {principal: client:acl-node, verbs: [use]}
 YAML
