@@ -184,6 +184,17 @@ class TokenProviderTest {
 	}
 
 	@Test
+	void eachAccountKeepsItsOwnBearer() throws SQLException {
+		String native1 = provider.acquire(config("user", "alice", "password", "secret", "account", "native"));
+		String idp = provider.acquire(config("user", "alice", "password", "secret", "account", "idp"));
+		String idpNamed = provider.acquire(config("user", "alice", "password", "secret", "account", "idp", "issuer", "kc"));
+		assertTrue(!native1.equals(idp) && !idp.equals(idpNamed), "one name, three accounts: three sign-ins");
+		assertEquals(native1, provider.acquire(config("user", "alice", "password", "secret", "account", "native")));
+		assertEquals(3, door.calls.size());
+		assertThrows(SQLException.class, () -> config("account", "someone"));
+	}
+
+	@Test
 	void anUnreachableDoorIsTheSignInsError() {
 		TokenProvider down = new TokenProvider(idp.discovery(), c -> {
 			throw new IOException("the door at door:32800 did not answer the sign-in: UNAVAILABLE");

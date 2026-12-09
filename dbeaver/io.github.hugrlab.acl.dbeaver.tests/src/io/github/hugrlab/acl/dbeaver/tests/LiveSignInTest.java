@@ -250,6 +250,74 @@ public class LiveSignInTest {
 		}, 10_000);
 	}
 
+	/**
+	 * Spec 015: the sign-in mode. "As a user of the node" turns the picker off and reaches the driver as account=native;
+	 * a connection made so signs a node's own user in.
+	 */
+	@Test
+	public void aNodesOwnUserIsAModeOfItsOwn() throws Exception {
+		LiveTreeTest.assumeNode();
+		Workbench.waitUp();
+		AclDataSource acl = steward();
+		run(acl, "DROP USER IF EXISTS " + NATIVE);
+		run(acl, "CREATE USER " + NATIVE + " PASSWORD 'native-pass' ROLES (analyst) CLAIMS (tenant = 'globex')");
+		java.net.URI door = java.net.URI.create(LiveTreeTest.URL.substring("jdbc:".length()));
+		DBPProject project = DBWorkbench.getPlatform().getWorkspace().getActiveProject();
+		DBPDataSourceRegistry registry = project.getDataSourceRegistry();
+		DBPDriver driver = DataSourceProviderRegistry.getInstance().getDataSourceProvider("duckdb_acl")
+		    .getDriver("duckdb_acl_jdbc");
+		DBPConnectionConfiguration configuration = new DBPConnectionConfiguration();
+		configuration.setHostName(door.getHost());
+		configuration.setHostPort(String.valueOf(door.getPort()));
+		configuration.setUrl("jdbc:acl://" + door.getHost() + ":" + door.getPort());
+		configuration.setProviderProperty(AclDataSource.PROP_TRUST_CERTIFICATE, "true");
+		configuration.setUserName(NATIVE);
+		configuration.setUserPassword("native-pass");
+		DataSourceDescriptor container = new DataSourceDescriptor(registry, DataSourceDescriptor.generateNewId(driver),
+		    driver, configuration);
+		container.setName("t014 native mode");
+		container.setSavePassword(true);
+		registry.addDataSource(container);
+		try {
+			SWTWorkbenchBot bot = new SWTWorkbenchBot();
+			Display.getDefault().asyncExec(() -> EditConnectionDialog.openEditConnectionDialog(
+			    PlatformUI.getWorkbench().getWorkbenchWindows()[0], container, null));
+			SWTBotShell shell = shellNaming(bot, container.getName());
+			try {
+				SWTBotCombo mode = shell.bot().comboBoxWithId(AclConnectionPage.MODE_ID);
+				mode.setSelection(org.jkiss.dbeaver.ext.acl.model.SignInMode.NATIVE.label);
+				assertFalse("a user of the node picks no provider",
+				    shell.bot().comboBoxWithId(AclConnectionPage.PICKER_ID).isEnabled());
+				assertTrue("a mode is a change: OK can save it", shell.bot().button("OK").isEnabled());
+				shell.bot().button("OK").click();
+				bot.waitUntil(new DefaultCondition() {
+					@Override
+					public boolean test() {
+						return !shell.isOpen();
+					}
+
+					@Override
+					public String getFailureMessage() {
+						return "the settings dialog did not close";
+					}
+				}, 10_000);
+			} finally {
+				if (shell.isOpen()) {
+					shell.close();
+				}
+			}
+			Map<String, String> toTheDriver = AclDataSource.internalProperties(container.getConnectionConfiguration());
+			assertEquals("password", toTheDriver.get("flow"));
+			assertEquals("native", toTheDriver.get("account"));
+			assertFalse("no provider named for a user of the node", toTheDriver.containsKey("issuer"));
+			container.connect(MONITOR, true, true);
+			assertTrue("the node's own user signs in in its own mode", container.isConnected());
+		} finally {
+			forget(container);
+			run(acl, "DROP USER IF EXISTS " + NATIVE);
+		}
+	}
+
 	/** The connection's settings dialog: its title names the connection (DBeaver's own wording around it). */
 	private static SWTBotShell shellNaming(SWTWorkbenchBot bot, String name) throws InterruptedException {
 		for (int i = 0; i < 100; i++) {

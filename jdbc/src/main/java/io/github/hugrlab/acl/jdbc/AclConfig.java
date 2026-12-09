@@ -26,6 +26,14 @@ final class AclConfig {
 		AUTO, AUTHCODE, DEVICE, PASSWORD, TOKEN
 	}
 
+	/**
+	 * Which account a password sign-in is (spec 015, duckdb-acl spec 206): {@code AUTO} lets the node decide (its own
+	 * user first, then an IdP's), {@code NATIVE} is a user of the node's own, {@code IDP} an identity provider's.
+	 */
+	enum Account {
+		AUTO, NATIVE, IDP
+	}
+
 	/** Where acquired tokens are kept between connections. */
 	enum Cache {
 		MEMORY, FILE, NONE
@@ -50,6 +58,7 @@ final class AclConfig {
 	static final String TOKEN = "token";
 	static final String USER = "user";
 	static final String PASSWORD = "password";
+	static final String ACCOUNT = "account";
 	static final String TOKEN_CACHE = "tokenCache";
 	static final String TOKEN_CACHE_FILE = "tokenCacheFile";
 	static final String LOGIN_TIMEOUT = "loginTimeout";
@@ -69,7 +78,7 @@ final class AclConfig {
 	// (statements, the tree, USE), and the node refuses it to a principal without the passthrough scope
 	static final String STATEMENT_MODE_HEADER = "x-acl-statement-mode";
 	static final String NESTED = "nested";
-	static final Set<String> OWN = Set.of(FLOW, ISSUER, CLIENT_ID, CLIENT, SCOPE, TOKEN, USER, PASSWORD, TOKEN_CACHE,
+	static final Set<String> OWN = Set.of(FLOW, ISSUER, CLIENT_ID, CLIENT, SCOPE, TOKEN, USER, PASSWORD, ACCOUNT, TOKEN_CACHE,
 	    TOKEN_CACHE_FILE, LOGIN_TIMEOUT, REDIRECT_PORT, DISCOVERY, LINEAGE_FROM_ENV, CATALOG, SCHEMA, MODE, VIEW_AS, NESTED);
 
 	// spec 004: the lineage parent an orchestrator hands its task (OpenLineage's own variables), sent
@@ -97,6 +106,7 @@ final class AclConfig {
 	final String token;
 	final String user;
 	final String password;
+	final Account account;
 	final Cache cache;
 	final Path cacheFile;
 	final int loginTimeoutSeconds;
@@ -123,6 +133,7 @@ final class AclConfig {
 		this.token = blankToNull(all.getProperty(TOKEN));
 		this.user = blankToNull(all.getProperty(USER));
 		this.password = all.getProperty(PASSWORD);
+		this.account = parseEnum(Account.class, all.getProperty(ACCOUNT, "auto"), ACCOUNT);
 		this.cache = parseEnum(Cache.class, all.getProperty(TOKEN_CACHE, "memory"), TOKEN_CACHE);
 		String file = blankToNull(all.getProperty(TOKEN_CACHE_FILE));
 		this.cacheFile = file != null ? Path.of(file)
