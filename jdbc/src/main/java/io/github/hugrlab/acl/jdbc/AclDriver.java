@@ -78,12 +78,17 @@ public final class AclDriver implements Driver {
 		                                             + "device code), authcode, device, password (at the node: a native "
 		                                             + "user, or an IdP account it signs in), token",
 		    "auto", "authcode", "device", "password", "token"));
+		out.add(property(AclConfig.ACCOUNT, "auto",
+		    "Which account a user name and password are: auto (the node decides - its own user first, then an identity "
+		        + "provider's), native (a user of the node's own; the password never reaches an identity provider), "
+		        + "idp (an identity provider's account; issuer / client name which)",
+		    "auto", "native", "idp"));
 		out.add(property(AclConfig.ISSUER, null,
-		    "The OIDC issuer of a browser or device sign-in, by URL or by the door's name for it; default: the first "
-		        + "the door names with a client for the flow. A password sign-in is the node's: it picks"));
+		    "The OIDC issuer of a browser or device sign-in, or of a password sign-in with account=idp, by URL or by "
+		        + "the door's name for it; default: the first the door names with a client for the flow"));
 		out.add(property(AclConfig.CLIENT, null,
-		    "The door's client of a browser or device sign-in, by name; default: the issuer's first client that runs "
-		        + "the flow"));
+		    "The door's client of a browser or device sign-in, or of a password sign-in with account=idp, by name; "
+		        + "default: the issuer's first client that runs the flow"));
 		out.add(property(AclConfig.CLIENT_ID, null,
 		    "A public OIDC client id to use instead of the door's clients (no discovery needed)"));
 		out.add(property(AclConfig.SCOPE, "openid", "The scopes requested"));

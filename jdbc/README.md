@@ -11,6 +11,16 @@ duckdb-acl spec 192), then runs the password grant of an IdP it trusts as one of
 (duckdb-acl spec 064). No issuer is chosen for this sign-in: the node picks, and the IdP never sees the driver. The
 bearer is kept in memory until its own `exp`, keyed by the node, the user and the password.
 
+`account` names which account a user name and password are (spec 015; a node with duckdb-acl spec 206):
+- `auto` (the default) lets the node decide, as above.
+- `native` is a user of the node's own: an unknown login is refused like a wrong password, and the password never
+  reaches an IdP.
+- `idp` is an identity provider's account: the node does not check its own users, and runs the password grant of the
+  IdP that `issuer` / `client` name (needed when the node has several password clients).
+
+The driver sends them as `x-acl-sign-in` / `x-acl-issuer` / `x-acl-client` on the Handshake. An older node ignores
+them and decides as with `auto`.
+
 The browser and device sign-ins are the IdP's:
 
 1. **Which issuer and client.** The driver asks the door, over its Flight Handshake (`discover-auth`,
@@ -48,6 +58,7 @@ the URL.
 | --- | --- | --- |
 | `flow` | `auto` | `auto`, `authcode`, `device`, `password`, `token` |
 | `user`, `password` | | for `flow=password`: sent to the door's Handshake only, over the connection's TLS |
+| `account` | `auto` | which account a password sign-in is: `auto`, `native` (the node's own user), `idp` (an IdP's; `issuer` / `client` name which) |
 | `token` | | for `flow=token` |
 | `issuer` | the door's | the OIDC issuer of a browser or device sign-in, by URL or by the door's name; must be one the door trusts. A password sign-in ignores it: the node picks |
 | `client` | the door's | the door's client of a browser or device sign-in, by name (`acl_clients()` on the node) |

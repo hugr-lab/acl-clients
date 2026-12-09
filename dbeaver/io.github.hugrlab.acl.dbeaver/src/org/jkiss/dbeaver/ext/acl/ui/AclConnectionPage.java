@@ -12,6 +12,7 @@ import org.eclipse.swt.widgets.Label;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.acl.model.AclDataSource;
 import org.jkiss.dbeaver.ext.acl.model.SignInChoice;
+import org.jkiss.dbeaver.ext.acl.model.SignInMode;
 import org.jkiss.dbeaver.ext.generic.views.GenericConnectionPage;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -32,11 +33,15 @@ import java.util.Properties;
 public class AclConnectionPage extends GenericConnectionPage {
 	/** SWTBot's widget key (its default), so the UI tests find the picker and its button whatever DBeaver's label. */
 	public static final String WIDGET_KEY = "org.eclipse.swtbot.widget.key";
+	public static final String MODE_ID = "acl.signIn.mode";
 	public static final String PICKER_ID = "acl.signIn.picker";
 	public static final String ASK_ID = "acl.signIn.ask";
 
 	private Button trustCertificate;
+	private Combo mode;
 	private Combo signIn;
+	/** What the node answered when asked, all flows (null: not asked): the picker shows the mode's part of it. */
+	private List<AclSignIns.Issuer> offered;
 	private Button askTheNode;
 	/** The picker's entries after its first (the node's default). */
 	private final List<SignInChoice> choices = new ArrayList<>();
@@ -51,6 +56,19 @@ public class AclConnectionPage extends GenericConnectionPage {
 		trustCertificate.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
 		Composite signInGroup = UIUtils.createTitledComposite(composite, "Sign-in", 3, GridData.FILL_HORIZONTAL);
+		mode = UIUtils.createLabelCombo(signInGroup, "Sign in", SWT.DROP_DOWN | SWT.READ_ONLY);
+		GridData modeData = new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1);
+		modeData.widthHint = 260;
+		mode.setLayoutData(modeData);
+		mode.setData(WIDGET_KEY, MODE_ID);
+		for (SignInMode each : SignInMode.values()) {
+			mode.add(each.label);
+		}
+		mode.select(0);
+		mode.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+			refreshPicker(selectedChoice());
+			site.updateButtons();
+		}));
 		signIn = UIUtils.createLabelCombo(signInGroup, "Identity provider", SWT.DROP_DOWN | SWT.READ_ONLY);
 		// a width of its own: a long issuer URL must not push the button off the page
 		GridData pickerData = new GridData(SWT.FILL, SWT.CENTER, true, false);
@@ -65,13 +83,14 @@ public class AclConnectionPage extends GenericConnectionPage {
 		askTheNode.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> askTheNode()));
 		// wrapped to the page's width, never widening it
 		Label hint = new Label(signInGroup, SWT.WRAP);
-		hint.setText("Without a user name and password you sign in in the browser, with the identity provider chosen "
-		             + "here. With them you sign in at the node: as one of its own users, or with an account of an "
-		             + "identity provider the node signs in for you.");
+		hint.setText("A user of the node is judged by the node alone: the password never reaches an identity provider. "
+		             + "An identity provider's account is judged by the provider picked here (the node runs its password "
+		             + "sign-in). Automatic: with a user name and password the node tries its own users first, then an "
+		             + "identity provider's; without them you sign in in the browser.");
 		GridData hintData = new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1);
 		hintData.widthHint = 300;
 		hint.setLayoutData(hintData);
-		fill(null);
+		refreshPicker(null);
 	}
 
 	/**
@@ -105,6 +124,29 @@ public class AclConnectionPage extends GenericConnectionPage {
 		signIn.select(index);
 	}
 
+	private SignInMode selectedMode() {
+		int index = mode == null ? -1 : mode.getSelectionIndex();
+		return index >= 0 ? SignInMode.values()[index] : SignInMode.AUTO;
+	}
+
+	/**
+	 * The picker for the selected mode: what the node offered for it (once asked), and {@code keep} beside them - what
+	 * the connection chose stays its choice, offered or not. A mode with no provider to pick leaves it empty and off.
+	 */
+	private void refreshPicker(SignInChoice keep) {
+		SignInMode current = selectedMode();
+		choices.clear();
+		if (offered != null && current.picksProvider()) {
+			choices.addAll(SignInChoice.offered(offered, current.flows));
+		}
+		if (keep != null && current.picksProvider() && choices.stream().noneMatch(keep::sameAs)) {
+			choices.add(keep);
+		}
+		fill(current.picksProvider() ? keep : null);
+		signIn.setEnabled(current.picksProvider());
+		askTheNode.setEnabled(current.picksProvider());
+	}
+
 	private SignInChoice selectedChoice() {
 		int index = signIn.getSelectionIndex();
 		return index > 0 && index <= choices.size() ? choices.get(index - 1) : null;
@@ -131,14 +173,14 @@ public class AclConnectionPage extends GenericConnectionPage {
 		signIn.setToolTipText("Asking the node at " + url);
 		Display display = signIn.getDisplay();
 		Thread worker = new Thread(() -> {
-			List<SignInChoice> found = null;
+			List<AclSignIns.Issuer> found = null;
 			String error = null;
 			try {
-				found = SignInChoice.offered(AclSignIns.discover(url, info));
+				found = AclSignIns.discover(url, info);
 			} catch (Exception e) {
 				error = e.getMessage();
 			}
-			List<SignInChoice> answer = found;
+			List<AclSignIns.Issuer> answer = found;
 			String refusal = error;
 			display.asyncExec(() -> {
 				if (signIn.isDisposed()) {
@@ -151,15 +193,11 @@ public class AclConnectionPage extends GenericConnectionPage {
 					    SWT.ICON_WARNING);
 					return;
 				}
-				choices.clear();
-				choices.addAll(answer);
-				if (keep != null && answer.stream().noneMatch(keep::sameAs)) {
-					choices.add(keep); // what the connection chose stays its choice, offered or not
-				}
-				fill(keep);
+				offered = answer;
+				refreshPicker(keep);
 				site.updateButtons();
-				signIn.setToolTipText(answer.isEmpty() ? "The node offers no identity provider for a browser sign-in"
-				                                       : "What the node offers for a browser or device sign-in");
+				signIn.setToolTipText(choices.isEmpty() ? "The node offers no identity provider for this sign-in"
+				                                        : "What the node offers for this sign-in");
 			});
 		}, "acl: ask the node for its sign-ins");
 		worker.setDaemon(true);
@@ -185,11 +223,9 @@ public class AclConnectionPage extends GenericConnectionPage {
 			DBPConnectionConfiguration configuration = site.getActiveDataSource().getConnectionConfiguration();
 			SignInChoice saved = SignInChoice.saved(configuration.getProviderProperty(AclDataSource.PROP_SIGN_IN_ISSUER),
 			    configuration.getProviderProperty(AclDataSource.PROP_SIGN_IN_CLIENT));
-			choices.clear();
-			if (saved != null) {
-				choices.add(saved);
-			}
-			fill(saved);
+			mode.select(SignInMode.of(configuration.getProviderProperty(AclDataSource.PROP_SIGN_IN_MODE)).ordinal());
+			offered = null;
+			refreshPicker(saved);
 		}
 	}
 
@@ -206,7 +242,13 @@ public class AclConnectionPage extends GenericConnectionPage {
 		}
 		if (signIn != null) {
 			DBPConnectionConfiguration configuration = dataSource.getConnectionConfiguration();
-			SignInChoice choice = selectedChoice();
+			SignInMode current = selectedMode();
+			if (current.key() == null) {
+				configuration.removeProviderProperty(AclDataSource.PROP_SIGN_IN_MODE);
+			} else {
+				configuration.setProviderProperty(AclDataSource.PROP_SIGN_IN_MODE, current.key());
+			}
+			SignInChoice choice = current.picksProvider() ? selectedChoice() : null;
 			if (choice == null) {
 				configuration.removeProviderProperty(AclDataSource.PROP_SIGN_IN_ISSUER);
 				configuration.removeProviderProperty(AclDataSource.PROP_SIGN_IN_CLIENT);

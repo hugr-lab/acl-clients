@@ -38,6 +38,8 @@ public class AclDataSource extends GenericDataSource {
 	/** Spec 014: the Main page's identity provider and client of a browser or device sign-in. */
 	public static final String PROP_SIGN_IN_ISSUER = "acl.signInIssuer";
 	public static final String PROP_SIGN_IN_CLIENT = "acl.signInClient";
+	/** Spec 015: how the connection signs in ({@link SignInMode}). */
+	public static final String PROP_SIGN_IN_MODE = "acl.signInMode";
 
 	private volatile ConsoleInfo console;
 
@@ -68,7 +70,8 @@ public class AclDataSource extends GenericDataSource {
 
 	/**
 	 * What the Main page's choices add to the driver's properties: {@code disableCertificateVerification=true} when it
-	 * trusts the certificate, and the identity provider it picked as {@code issuer} / {@code client} (spec 014) -
+	 * trusts the certificate, the sign-in mode as {@code flow} / {@code account} (spec 015), and the identity provider
+	 * it picked as {@code issuer} / {@code client} (spec 014) -
 	 * before the user's own driver properties, which win (DBeaver fills them after these).
 	 */
 	public static java.util.Map<String, String> internalProperties(DBPConnectionConfiguration configuration) {
@@ -76,8 +79,15 @@ public class AclDataSource extends GenericDataSource {
 		if (trustsCertificate(configuration)) {
 			out.put("disableCertificateVerification", "true");
 		}
+		SignInMode mode = SignInMode.of(configuration.getProviderProperty(PROP_SIGN_IN_MODE));
+		if (mode.flow != null) {
+			out.put("flow", mode.flow);
+		}
+		if (mode.account != null) {
+			out.put("account", mode.account);
+		}
 		String issuer = configuration.getProviderProperty(PROP_SIGN_IN_ISSUER);
-		if (issuer != null && !issuer.isEmpty()) {
+		if (mode.picksProvider() && issuer != null && !issuer.isEmpty()) {
 			out.put("issuer", issuer);
 			String client = configuration.getProviderProperty(PROP_SIGN_IN_CLIENT);
 			if (client != null && !client.isEmpty()) {

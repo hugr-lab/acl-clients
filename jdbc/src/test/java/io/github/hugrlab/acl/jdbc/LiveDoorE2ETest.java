@@ -91,6 +91,51 @@ class LiveDoorE2ETest {
 		assertTrue(!e.getMessage().contains("nope"), "the password is never in a message");
 	}
 
+	/** A node with duckdb-acl spec 206 lists its password client's flow in discovery: the account can be named. */
+	private static void assumeNamedAccounts() throws SQLException {
+		Properties p = new Properties();
+		p.setProperty("disableCertificateVerification", "true");
+		boolean named = AclSignIns.discover(URL, props("disableCertificateVerification", "true")).stream()
+		                    .flatMap(i -> i.clients().stream())
+		                    .anyMatch(c -> c.flows().contains("password"));
+		org.junit.jupiter.api.Assumptions.assumeTrue(named, "the node predates duckdb-acl spec 206");
+	}
+
+	/**
+	 * Spec 015 (duckdb-acl spec 206): account=native is judged by the node alone, account=idp by the IdP alone - one
+	 * name, two accounts, each refused by the other side.
+	 */
+	@Test
+	void theNamedAccountIsJudgedByItsOwnSide() throws SQLException {
+		assumeNamedAccounts();
+		String login = "e2e_account_" + Long.toHexString(System.nanoTime());
+		try (Connection admin = driver(new TestInteraction()).connect(URL, props("user", "steward1", "password", "steward1-pass"));
+		     Statement s = admin.createStatement()) {
+			s.execute("CREATE USER " + login + " PASSWORD 'native-pass' ROLES (analyst) CLAIMS (tenant = 'globex')");
+			try {
+				try (Connection conn = driver(new TestInteraction())
+				                           .connect(URL, props("user", login, "password", "native-pass", "account", "native"))) {
+					assertEquals(List.of("globex"), tenants(conn));
+				}
+				SQLException idp = assertThrows(SQLException.class, () -> driver(new TestInteraction())
+				    .connect(URL, props("user", login, "password", "native-pass", "account", "idp")));
+				assertTrue(idp.getMessage().contains("refused the password grant"),
+				    "the IdP judged it, not the node: " + idp.getMessage());
+			} finally {
+				s.execute("DROP USER " + login);
+			}
+		}
+		try (Connection conn = driver(new TestInteraction())
+		                           .connect(URL, props("user", "analyst2", "password", "analyst2-pass", "account", "idp"))) {
+			assertEquals(List.of("globex"), tenants(conn));
+		}
+		SQLException nat = assertThrows(SQLException.class, () -> driver(new TestInteraction())
+		    .connect(URL, props("user", "analyst2", "password", "analyst2-pass", "account", "native")));
+		assertTrue(nat.getMessage().contains("the node refused the sign-in of analyst2")
+		               && !nat.getMessage().contains("password grant"),
+		    "the node judged it alone - the IdP never saw the password: " + nat.getMessage());
+	}
+
 	/**
 	 * Spec 014: a native user of the node (duckdb-acl spec 192) signs in with the same properties - the IdP never sees
 	 * it. Made and dropped by steward1 (the dev realm's policy administrator); on a cluster node its secret is the

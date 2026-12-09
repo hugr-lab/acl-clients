@@ -30,6 +30,18 @@ final class FlightDoorSignIn implements DoorSignIn {
 		FlightClientMiddleware.Factory capture = (CallInfo info) -> new FlightClientMiddleware() {
 			@Override
 			public void onBeforeSendingHeaders(CallHeaders outgoing) {
+				// spec 015 (duckdb-acl spec 206): the account the sign-in names, and for an IdP's, which one
+				if (config.account != AclConfig.Account.AUTO) {
+					outgoing.insert("x-acl-sign-in", config.account == AclConfig.Account.NATIVE ? "native" : "idp");
+				}
+				if (config.account == AclConfig.Account.IDP) {
+					if (config.issuer != null) {
+						outgoing.insert("x-acl-issuer", config.issuer);
+					}
+					if (config.client != null) {
+						outgoing.insert("x-acl-client", config.client);
+					}
+				}
 			}
 
 			@Override

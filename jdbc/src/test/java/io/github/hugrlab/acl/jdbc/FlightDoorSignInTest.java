@@ -23,12 +23,33 @@ import org.junit.jupiter.api.Test;
 class FlightDoorSignInTest {
 	private RootAllocator allocator;
 	private FlightServer door;
+	/** The sign-in headers each handshake carried (spec 015), "-" for one it did not. */
+	private final java.util.List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
 
 	@BeforeEach
 	void serve() throws IOException {
 		allocator = new RootAllocator();
 		// the door's shape: Basic credentials in, a bearer out in the answer's authorization header
 		door = FlightServer.builder(allocator, Location.forGrpcInsecure("localhost", 0), new NoOpFlightProducer())
+		           .middleware(org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.flight.FlightServerMiddleware.Key.of("seen"),
+		               (info, incoming, context) -> {
+			               seen.add(header(incoming, "x-acl-sign-in") + "|" + header(incoming, "x-acl-issuer") + "|"
+			                        + header(incoming, "x-acl-client"));
+			               return new org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.flight.FlightServerMiddleware() {
+				               @Override
+				               public void onBeforeSendingHeaders(
+				                   org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.flight.CallHeaders outgoing) {
+				               }
+
+				               @Override
+				               public void onCallCompleted(CallStatus status) {
+				               }
+
+				               @Override
+				               public void onCallErrored(Throwable err) {
+				               }
+			               };
+		               })
 		           .headerAuthenticator(new GeneratedBearerTokenAuthenticator(new BasicCallHeaderAuthenticator((user, pass) -> {
 			           if ("alice".equals(user) && "secret".equals(pass)) {
 				           return () -> user;
@@ -45,8 +66,17 @@ class FlightDoorSignInTest {
 		allocator.close();
 	}
 
-	private static AclConfig config(int port, String user, String password) throws SQLException {
+	private static String header(org.apache.arrow.driver.jdbc.shaded.org.apache.arrow.flight.CallHeaders headers,
+	                             String key) {
+		String value = headers.get(key);
+		return value == null ? "-" : value;
+	}
+
+	private static AclConfig config(int port, String user, String password, String... more) throws SQLException {
 		Properties p = new Properties();
+		for (int i = 0; i + 1 < more.length; i += 2) {
+			p.setProperty(more[i], more[i + 1]);
+		}
 		p.setProperty("user", user);
 		p.setProperty("password", password);
 		p.setProperty("useEncryption", "false");
@@ -57,6 +87,17 @@ class FlightDoorSignInTest {
 	void theDoorsBearerIsTheSignIn() throws Exception {
 		String bearer = new FlightDoorSignIn().signIn(config(door.getPort(), "alice", "secret"));
 		assertTrue(bearer != null && !bearer.isEmpty() && !bearer.contains("secret"), "a bearer, not the password");
+	}
+
+	/** Spec 015: the account the sign-in names travels as duckdb-acl spec 206's headers; auto sends none. */
+	@Test
+	void theAccountIsNamedOnTheHandshake() throws Exception {
+		new FlightDoorSignIn().signIn(config(door.getPort(), "alice", "secret"));
+		new FlightDoorSignIn().signIn(config(door.getPort(), "alice", "secret", "account", "native", "issuer", "kc"));
+		new FlightDoorSignIn().signIn(
+		    config(door.getPort(), "alice", "secret", "account", "idp", "issuer", "kc", "client", "desktop"));
+		assertEquals(java.util.List.of("-|-|-", "native|-|-", "idp|kc|desktop"), seen,
+		    "auto names nothing; native never names an issuer; idp names the one the connection chose");
 	}
 
 	@Test

@@ -79,7 +79,12 @@ final class TokenProvider {
 		}
 		// the TLS the bearer was earned over is part of its key: one a door answered while its certificate went unchecked
 		// is never handed to a connection that checks it
-		String key = TokenCache.key(config.host + ":" + config.port + "|" + tlsMode(config), "door",
+		// ... and the account it names: a native user's ticket is never handed to the same name's IdP sign-in
+		String account = config.account == AclConfig.Account.IDP
+		                     ? "idp:" + (config.issuer == null ? "" : config.issuer) + ":"
+		                           + (config.client == null ? "" : config.client)
+		                     : config.account.name().toLowerCase(java.util.Locale.ROOT);
+		String key = TokenCache.key(config.host + ":" + config.port + "|" + tlsMode(config), "door|" + account,
 		    "user:" + config.user + ":" + sha256(config.password));
 		TokenCache cache = config.cache == AclConfig.Cache.NONE ? new TokenCache.None() : new TokenCache.Memory();
 		synchronized (LOCKS.computeIfAbsent(key, k -> new Object())) {

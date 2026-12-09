@@ -20,11 +20,19 @@ public record SignInChoice(String issuer, String client, String label) {
 
 	/** Every client of every issuer that runs a browser or device sign-in; an issuer without clients as itself. */
 	public static List<SignInChoice> offered(List<AclSignIns.Issuer> issuers) {
+		return offered(issuers, DRIVER_FLOWS);
+	}
+
+	/**
+	 * Every client of every issuer that runs one of {@code wanted} (spec 015: the password clients for an identity
+	 * provider's account); an issuer without clients as itself.
+	 */
+	public static List<SignInChoice> offered(List<AclSignIns.Issuer> issuers, List<String> wanted) {
 		List<SignInChoice> out = new ArrayList<>();
 		for (AclSignIns.Issuer issuer : issuers) {
 			boolean any = false;
 			for (AclSignIns.Client client : issuer.clients()) {
-				List<String> flows = client.flows().stream().filter(DRIVER_FLOWS::contains).toList();
+				List<String> flows = client.flows().stream().filter(wanted::contains).toList();
 				if (flows.isEmpty() || client.name() == null || client.name().isEmpty()) {
 					continue;
 				}

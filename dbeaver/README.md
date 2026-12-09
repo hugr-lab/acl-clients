@@ -21,9 +21,16 @@ nothing to merge into DBeaver's config.
      DBeaver), or enter them to sign in at the node: as one of its own users, or with an account of an IdP the node
      signs in for you (spec 014). With "Save password" on, DBeaver keeps that password in its own credentials store -
      prefer the browser sign-in, or turn on DBeaver's secure storage.
-   - **Identity provider** (the Sign-in group): for the browser or device sign-in when the node trusts several. **Ask
-     the node** lists every IdP and client it offers. The choice reaches the driver as `issuer` / `client`; a value
-     set on the Driver properties tab wins. The default is the node's first.
+   - **Sign in** (the Sign-in group, spec 015):
+     - *Automatic*: a user name and password at the node, else the browser.
+     - *In the browser*, at an identity provider.
+     - *As a user of the node*: the node judges it alone, and the password never reaches an identity provider.
+     - *With an identity provider's account*: user name and password, which the node signs in at the provider picked
+       below.
+   - **Identity provider**: for the browser sign-in, or an identity provider's account, when the node trusts several.
+     **Ask the node** lists what it offers for the chosen mode. The choice reaches the driver as `issuer` /
+     `client` (and the mode as `flow` / `account`); a value set on the Driver properties tab wins. The default is the
+     node's first.
    - **TLS**: a node with a certificate your machine does not trust needs it in the system trust store (or its CA
      named by the driver property `tlsRootCerts`). For a self-signed development node (`dev/node.sh`), tick **Trust
      the node's certificate without checking it** under TLS on the Main page - never for a node in production.
