@@ -15,6 +15,11 @@
 #   ACL_OPENMETADATA=1 dev/node.sh                 # + spec 005's connector: ACL_METADATA's objects, a lineage
 #       namespace (acl://dev), the role om_connector (Keycloak's client acl-om) with select + lineage on sales and
 #       inventory - what dev/openmetadata-e2e.sh ingests
+#   ACL_TRESOR=127.0.0.1:8443 ACL_CLUSTER=1 dev/node.sh   # + the secrets service dev/tresor.sh runs (duckdb-acl
+#       spec 082), attached as `vault`, the node logged in as the client acl-node: a cluster node keeps the cluster's
+#       secrets and its native users (spec 192) only there
+#   ACL_NODE_PORT=32802 dev/node.sh                # a second node beside the first: native users (duckdb-acl spec
+#       192) live in a standalone node's persistent secrets, kept per port in .work/secrets-<port>
 #   ACL_METADATA=1 dev/node.sh                     # + what a tool's tree shows (spec 006): nested types with a
 #       COMMENT (a STRUCT in a LIST too), a view, table functions, a nested schema sales.raw.eu, a second
 #       catalog, a masked column
@@ -108,6 +113,14 @@ ACL ADMIN CREATE VIRTUAL TABLE inventory.products AS memory.main.products COMMEN
 ACL ADMIN GRANT CATALOG inventory TO ROLE analyst WITH (select);
 SET GLOBAL acl_allow_anonymous_admin = false;"
 fi
+TRESOR=""
+if [ -n "${ACL_TRESOR:-}" ]; then
+	TRESOR_SECRET_FILE="$WORK/tresor/acl-node.secret"
+	[ -s "$TRESOR_SECRET_FILE" ] || { echo "ACL_TRESOR: no $TRESOR_SECRET_FILE - run dev/tresor.sh first" >&2; exit 1; }
+	TRESOR="CREATE SECRET acl_node_tresor (TYPE tresor, SCOPE 'tresor:$ACL_TRESOR', FLOW 'client_credentials',
+    ISSUER '$KC_REALM', CLIENT_ID 'acl-node', CLIENT_SECRET '$(cat "$TRESOR_SECRET_FILE")');
+ATTACH 'tresor:$ACL_TRESOR' AS vault (SECRET acl_node_tresor, INSECURE_HTTP true);"
+fi
 OPENMETADATA=""
 if [ -n "${ACL_OPENMETADATA:-}" ]; then
 	# spec 005: the connector reads what its role sees, and the definition lineage where it holds `lineage`
@@ -120,8 +133,12 @@ ACL ADMIN GRANT CATALOG inventory TO ROLE om_connector WITH (select, lineage);
 SET GLOBAL acl_allow_anonymous_admin = false;"
 fi
 cat > "$WORK/node.sql" <<SQL
+-- a persistent secret this node writes (a standalone node's native users, duckdb-acl spec 192) stays in .work, never
+-- in ~/.duckdb, where another duckdb would meet a type it does not know; one directory per port
+SET GLOBAL secret_directory = '$WORK/secrets-$PORT';
 LOAD httpfs;
 $OTEL
+$TRESOR
 SET GLOBAL acl_jwks_locations = 'https://, $KC_REALM/';
 CREATE TABLE orders AS
     SELECT i AS id, CASE WHEN i % 2 = 0 THEN 'acme' ELSE 'globex' END AS tenant, i * 10 AS amount
@@ -164,5 +181,6 @@ SELECT acl_flight_serve('grpc+tls://0.0.0.0:$PORT', '$WORK/node.crt', '$WORK/nod
 $PIPELINES_SERVE
 SELECT 'node up: grpc+tls://localhost:$PORT' AS status;
 SQL
+chmod 600 "$WORK/node.sql" # it may carry the node's client secret (ACL_TRESOR)
 echo "node: grpc+tls://localhost:$PORT (self-signed: $WORK/node.crt), issuer $KC_REALM"
 { cat "$WORK/node.sql"; while true; do sleep 3600; done; } | "$DUCKDB" -unsigned
