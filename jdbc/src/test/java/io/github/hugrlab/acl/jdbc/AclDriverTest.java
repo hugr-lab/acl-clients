@@ -61,6 +61,8 @@ class AclDriverTest {
 		Capture arrow = new Capture();
 		AclDriver driver = new AclDriver(arrow, new TokenProvider(c -> {
 			throw new AssertionError("a token needs no discovery");
+		}, c -> {
+			throw new AssertionError("a token needs no sign-in at the door");
 		}, new TestInteraction()));
 		Properties info = new Properties();
 		info.setProperty("token", "jwt");

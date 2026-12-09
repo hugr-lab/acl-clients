@@ -6,19 +6,23 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Turns a connection's settings into a bearer: which issuer (the door's discovery, or the
- * connection's {@code issuer}/{@code clientId}), then a cached access token, a silent refresh, or the
- * flow itself - in that order. Acquisitions for the same sign-in run one at a time, so the several
- * connections a tool opens at once share one browser window, not one each.
+ * Turns a connection's settings into a bearer. A password sign-in is the node's (spec 014): the user and password go
+ * to the door, which signs in a native user, else runs an IdP's password grant as its own client. A browser or device
+ * sign-in is the IdP's: which issuer (the door's discovery, or the connection's {@code issuer}/{@code clientId}), then
+ * a cached access token, a silent refresh, or the flow itself - in that order. Acquisitions for the same sign-in run
+ * one at a time, so the several connections a tool opens at once share one browser window (or one password check at
+ * the node), not one each.
  */
 final class TokenProvider {
 	private static final Map<String, Object> LOCKS = new ConcurrentHashMap<>();
 
 	private final Discovery discovery;
+	private final DoorSignIn door;
 	private final Interaction interaction;
 
-	TokenProvider(Discovery discovery, Interaction interaction) {
+	TokenProvider(Discovery discovery, DoorSignIn door, Interaction interaction) {
 		this.discovery = discovery;
+		this.door = door;
 		this.interaction = interaction;
 	}
 
@@ -30,20 +34,15 @@ final class TokenProvider {
 			}
 			return config.token;
 		}
-		if (flow == AclConfig.Flow.PASSWORD && (config.user == null || config.password == null)) {
-			throw new AuthException("flow=password needs user and password");
+		if (flow == AclConfig.Flow.PASSWORD) {
+			return passwordAtTheDoor(config);
 		}
 		String flowName = flowName(flow);
 		DoorIssuer chosen = chooseIssuer(config, flowName);
 		String clientId = config.clientId != null ? config.clientId : chooseClient(config, chosen, flowName);
 		Oidc oidc = endpoints(chosen);
-		// a password sign-in is keyed by the password too - a wrong password never gets the right one's
-		// token from the cache - and kept in memory only: not even a hash of a password goes to disk
-		boolean password = flow == AclConfig.Flow.PASSWORD;
-		String who = password ? "user:" + config.user + ":" + sha256(config.password) : "interactive";
-		String key = TokenCache.key(chosen.issuer(), clientId, who);
-		TokenCache cache = password && config.cache == AclConfig.Cache.FILE ? new TokenCache.Memory()
-		                                                                     : TokenCache.of(config);
+		String key = TokenCache.key(chosen.issuer(), clientId, "interactive");
+		TokenCache cache = TokenCache.of(config);
 		synchronized (LOCKS.computeIfAbsent(key, k -> new Object())) {
 			long now = Flows.now();
 			Tokens cached = cache.get(key);
@@ -59,28 +58,48 @@ final class TokenProvider {
 					cache.remove(key); // a refused refresh (session ended at the IdP): sign in again
 				}
 			}
-			Tokens fresh;
-			switch (flow) {
-			case PASSWORD:
-				fresh = Flows.password(oidc, clientId, config.scope, config.user, config.password);
-				break;
-			case DEVICE:
-				fresh = Flows.device(oidc, clientId, config.scope, interaction, config.loginTimeoutSeconds);
-				break;
-			default:
-				fresh = Flows.authorizationCode(oidc, clientId, config.scope, interaction, config.redirectPort,
-				    config.loginTimeoutSeconds);
-			}
+			Tokens fresh = flow == AclConfig.Flow.DEVICE
+			                   ? Flows.device(oidc, clientId, config.scope, interaction, config.loginTimeoutSeconds)
+			                   : Flows.authorizationCode(oidc, clientId, config.scope, interaction, config.redirectPort,
+			                       config.loginTimeoutSeconds);
 			cache.put(key, fresh);
 			return fresh.accessToken();
 		}
 	}
 
 	/**
-	 * The flow as the door names it in a client's {@code flows}. The driver's own password sign-in is
-	 * the IdP's password grant run by the driver - a client that runs the browser or device sign-in is
-	 * a public client of that IdP, which is what the grant needs.
+	 * The node's password sign-in. No issuer is chosen here: the node picks - a native user first, then each IdP client
+	 * the door lets run the password grant (duckdb-acl specs 064, 192). The bearer it answers is kept until its own
+	 * {@code exp}, keyed by the door and the password too - a wrong password never gets the right one's bearer - and in
+	 * memory only: not even a hash of a password goes to disk.
 	 */
+	private String passwordAtTheDoor(AclConfig config) throws AuthException {
+		if (config.user == null || config.password == null) {
+			throw new AuthException("flow=password needs user and password");
+		}
+		String key = TokenCache.key(config.host + ":" + config.port, "door",
+		    "user:" + config.user + ":" + sha256(config.password));
+		TokenCache cache = config.cache == AclConfig.Cache.NONE ? new TokenCache.None() : new TokenCache.Memory();
+		synchronized (LOCKS.computeIfAbsent(key, k -> new Object())) {
+			long now = Flows.now();
+			Tokens cached = cache.get(key);
+			if (cached != null && cached.accessUsable(now)) {
+				return cached.accessToken();
+			}
+			String bearer;
+			try {
+				bearer = door.signIn(config);
+			} catch (AuthException e) {
+				throw e;
+			} catch (IOException e) {
+				throw new AuthException(e.getMessage(), e);
+			}
+			cache.put(key, Tokens.ofBearer(bearer));
+			return bearer;
+		}
+	}
+
+	/** The flow as the door names it in a client's {@code flows}: the IdP's sign-ins the driver runs itself. */
 	private static String flowName(AclConfig.Flow flow) {
 		return flow == AclConfig.Flow.DEVICE ? "device" : "authcode";
 	}

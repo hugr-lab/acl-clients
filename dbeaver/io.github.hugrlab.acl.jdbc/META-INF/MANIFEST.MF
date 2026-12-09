@@ -5,3 +5,4 @@ Bundle-SymbolicName: io.github.hugrlab.acl.jdbc
 Bundle-Version: 0.1.0.qualifier
 Bundle-Vendor: hugr-lab
 Bundle-RequiredExecutionEnvironment: JavaSE-21
+Export-Package: io.github.hugrlab.acl.jdbc
