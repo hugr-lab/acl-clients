@@ -120,13 +120,6 @@ if [ -n "${ACL_TRESOR:-}" ]; then
 	TRESOR="CREATE SECRET acl_node_tresor (TYPE tresor, SCOPE 'tresor:$ACL_TRESOR', FLOW 'client_credentials',
     ISSUER '$KC_REALM', CLIENT_ID 'acl-node', CLIENT_SECRET '$(cat "$TRESOR_SECRET_FILE")');
 ATTACH 'tresor:$ACL_TRESOR' AS vault (SECRET acl_node_tresor, INSECURE_HTTP true);"
-	# duckdb-acl spec 192's addendum: a native user kept in the service is granted to the nodes' principal (the group
-	# dev/tresor.sh puts acl-node in) - set where the build knows the setting
-	if [ -s "$WORK/tresor/nodes-principal" ] && "$DUCKDB" -unsigned -noheader -list \
-		-c "SELECT 1 FROM duckdb_settings() WHERE name = 'acl_nodes_principal'" 2>/dev/null | grep -qx 1; then
-		TRESOR="$TRESOR
-SET GLOBAL acl_nodes_principal = '$(cat "$WORK/tresor/nodes-principal")';"
-	fi
 fi
 OPENMETADATA=""
 if [ -n "${ACL_OPENMETADATA:-}" ]; then
