@@ -6,6 +6,7 @@ import org.jkiss.dbeaver.ext.acl.model.AclDataSource;
 import org.jkiss.dbeaver.ext.acl.model.access.AclCatalogGrant;
 import org.jkiss.dbeaver.ext.acl.model.access.AclClusterItem;
 import org.jkiss.dbeaver.ext.acl.model.access.AclPlatformGrant;
+import org.jkiss.dbeaver.ext.acl.model.access.AclSource;
 import org.jkiss.dbeaver.ext.acl.model.access.AclAdminScope;
 import org.jkiss.dbeaver.ext.acl.model.access.AclRoleGroup;
 import org.jkiss.dbeaver.ext.acl.model.access.AclResourceGroup;
@@ -142,6 +143,14 @@ final class AclManagers {
 		@Override
 		protected AclRoleGroup make(DBSObject container) {
 			return new AclRoleGroup(dataSource(container), container, Map.of());
+		}
+	}
+
+	/** A source is never created or dropped here - only its cache reset scripts are edited (spec 016). */
+	public static class Sources extends AclObjectManager<AclSource> {
+		@Override
+		protected AclSource make(DBSObject container) {
+			return new AclSource(dataSource(container), container, Map.of());
 		}
 	}
 

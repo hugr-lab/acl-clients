@@ -147,11 +147,32 @@ public class AclDataSource extends GenericDataSource {
 	private synchronized <T> List<T> accessRows(DBRProgressMonitor monitor, String key, String sql,
 	                                             java.util.function.Function<java.util.Map<String, Object>, T> make)
 	    throws DBException {
+		return accessRows(monitor, key, sql, make, null);
+	}
+
+	/** A name as the node compares it (duckdb-acl spec 116: one ASCII fold). */
+	private static String asciiFold(String name) {
+		StringBuilder out = new StringBuilder(name.length());
+		for (char c : name.toCharArray()) {
+			out.append(c >= 'A' && c <= 'Z' ? (char) (c + ('a' - 'A')) : c);
+		}
+		return out.toString();
+	}
+
+	/** A list read once (until a refresh): one statement's rows made into objects, or {@code read}'s when given. */
+	@SuppressWarnings("unchecked")
+	private synchronized <T> List<T> accessRows(DBRProgressMonitor monitor, String key, String sql,
+	                                             java.util.function.Function<java.util.Map<String, Object>, T> make,
+	                                             AclPlatformObject.StoredRead<List<T>> read) throws DBException {
 		List<?> cached = access.get(key);
 		if (cached == null) {
 			List<T> made = new java.util.ArrayList<>();
-			for (java.util.Map<String, Object> each : platformRows(monitor, sql)) {
-				made.add(make.apply(each));
+			if (read != null) {
+				made.addAll(read.read());
+			} else {
+				for (java.util.Map<String, Object> each : platformRows(monitor, sql)) {
+					made.add(make.apply(each));
+				}
 			}
 			cached = made;
 			access.put(key, cached);
@@ -191,20 +212,42 @@ public class AclDataSource extends GenericDataSource {
 
 	/**
 	 * The node's attached sources, as it lists them to an administrator (duckdb-acl spec 118.3: `platform.attached.<alias>`
-	 * - never the policy store or a secrets service) - never derived here.
+	 * - never the policy store or a secrets service) - never derived here; with each its cache reset levels, and the
+	 * databases only bound here (a reset script written for them, attached on other nodes), where the node shows
+	 * `platform.source_cache_resets` (spec 016; duckdb-acl spec 215).
 	 */
 	@org.jkiss.dbeaver.model.meta.Association
 	public List<AclSource> getAccessSources(DBRProgressMonitor monitor) throws DBException {
-		List<AclSource> sources = accessRows(monitor, "sources",
-		    "SELECT schema_name AS source FROM information_schema.schemata WHERE catalog_name = 'platform'"
-		        + " AND schema_name LIKE 'attached.%' ORDER BY schema_name",
-		    r -> {
-			    // `attached.<alias>` (its schemas are `attached.<alias>.<schema>`): the alias, a part of the key
-			    List<String> parts = SchemaPath.parts(String.valueOf(r.get("source")));
-			    return parts != null && parts.size() == 2 ? new AclSource(this, this, java.util.Map.of("source", parts.get(1)))
-			                                                : null;
-		    });
-		return sources.stream().filter(java.util.Objects::nonNull).toList();
+		return accessRows(monitor, "sources", null, null, () -> {
+			java.util.Map<String, java.util.Map<String, Object>> rows = new java.util.LinkedHashMap<>();
+			for (java.util.Map<String, Object> each : platformRows(monitor,
+			    "SELECT schema_name AS source FROM information_schema.schemata WHERE catalog_name = 'platform'"
+			        + " AND schema_name LIKE 'attached.%' ORDER BY schema_name")) {
+				// `attached.<alias>` (its schemas are `attached.<alias>.<schema>`): the alias, a part of the key
+				List<String> parts = SchemaPath.parts(String.valueOf(each.get("source")));
+				if (parts != null && parts.size() == 2) {
+					rows.put(asciiFold(parts.get(1)), new java.util.LinkedHashMap<>(java.util.Map.of("source", parts.get(1))));
+				}
+			}
+			if (shows("source_cache_resets")) {
+				for (java.util.Map<String, Object> levels :
+				     AclSource.byDatabase(platformRows(monitor, PlatformSql.view("source_cache_resets")))) {
+					String key = asciiFold(String.valueOf(levels.get("source")));
+					java.util.Map<String, Object> listed = rows.get(key);
+					if (listed != null) {
+						levels.put("source", listed.get("source"));
+						listed.putAll(levels);
+					} else {
+						rows.put(key, levels);
+					}
+				}
+			}
+			List<AclSource> sources = new java.util.ArrayList<>();
+			for (java.util.Map<String, Object> each : rows.values()) {
+				sources.add(new AclSource(this, this, each));
+			}
+			return sources;
+		});
 	}
 
 	@org.jkiss.dbeaver.model.meta.Association

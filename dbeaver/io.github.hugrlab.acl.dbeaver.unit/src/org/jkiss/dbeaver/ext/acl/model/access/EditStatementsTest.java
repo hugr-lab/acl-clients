@@ -479,6 +479,121 @@ public class EditStatementsTest {
 		assertEquals(List.of("DROP MAP GROUP 'steward' FROM ISSUER desktop TO ROLE steward"), mapping.dropStatements());
 	}
 
+	/** Spec 016: the scripts of a role, a group and a grant - set (FAIL unwritten), CONTINUE, dropped when emptied. */
+	@Test
+	public void scripts() throws Exception {
+		AclRole role = new AclRole(null, null, row("role", "Mixed Case", "session_script", "SET a = 1",
+		                                           "session_on_error", "fail"));
+		role.setSessionScript("SET TimeZone = 'UTC'");
+		assertEquals(List.of("ALTER ROLE \"Mixed Case\" SET SESSION SCRIPT 'SET TimeZone = ''UTC'''"),
+		             role.alterStatements(null, Set.of(AclScriptedObject.SESSION_SCRIPT)));
+		role.setSessionOnError("continue");
+		assertEquals(List.of("ALTER ROLE \"Mixed Case\" SET SESSION SCRIPT 'SET TimeZone = ''UTC''' ON ERROR CONTINUE"),
+		             role.alterStatements(null, Set.of(AclScriptedObject.SESSION_ON_ERROR)));
+		role.setSessionScript("  ");
+		assertEquals(List.of("ALTER ROLE \"Mixed Case\" DROP SESSION SCRIPT"),
+		             role.alterStatements(null, Set.of(AclScriptedObject.SESSION_SCRIPT)));
+		// a user context script: emptied where none is stored writes nothing
+		role.setCallScript("SET VARIABLE x = 1");
+		assertEquals(List.of("ALTER ROLE \"Mixed Case\" SET USER CONTEXT SCRIPT 'SET VARIABLE x = 1'"),
+		             role.alterStatements(null, Set.of(AclScriptedObject.CALL_SCRIPT)));
+		role.setCallScript("");
+		assertEquals(List.of(), role.alterStatements(null, Set.of(AclScriptedObject.CALL_SCRIPT)));
+		assertEquals("SET a = 1", role.stored(null, AclScriptedObject.SESSION_SCRIPT));
+
+		AclResourceGroup group = new AclResourceGroup(null, null, row("group", "north", "call_script", "SET x = 1",
+		                                                              "call_on_error", "continue"));
+		assertEquals("continue", group.getCallOnError());
+		group.setCallScript(null);
+		assertEquals(List.of("ALTER RESOURCE GROUP north DROP USER CONTEXT SCRIPT"),
+		             group.alterStatements(null, Set.of(AclScriptedObject.CALL_SCRIPT)));
+		AclResourceGroup made = new AclResourceGroup(null, null, Map.of());
+		made.markCreating();
+		made.setName("g");
+		made.setSessionScript("SET a = 1");
+		made.setSessionOnError("continue");
+		assertEquals(List.of("CREATE RESOURCE GROUP g ()", "ALTER RESOURCE GROUP g SET SESSION SCRIPT 'SET a = 1' ON "
+		                     + "ERROR CONTINUE"), made.createStatements());
+
+		AclRoleGroup grant = new AclRoleGroup(null, null, row("group", "north", "role", "analyst"));
+		grant.setSessionScript("SET VARIABLE region = 'n'");
+		grant.setCallScript("SET VARIABLE c = 1");
+		grant.setCallOnError("continue");
+		assertEquals(List.of("ALTER RESOURCE GROUP north FOR ROLE analyst SET SESSION SCRIPT 'SET VARIABLE region = ''n'''",
+		                     "ALTER RESOURCE GROUP north FOR ROLE analyst SET USER CONTEXT SCRIPT 'SET VARIABLE c = 1' ON "
+		                     + "ERROR CONTINUE"),
+		             grant.alterStatements(null, Set.of(AclScriptedObject.SESSION_SCRIPT, AclScriptedObject.CALL_ON_ERROR)));
+		assertEquals("SELECT * FROM platform.\"role_resource_groups\" WHERE \"group\" = 'north' AND \"role\" = 'analyst'",
+		             grant.selfSql());
+
+		// Try: a role's, a grant's, a group's (the session's role named)
+		assertEquals("SELECT * FROM platform.\"try_session_script\"('', 'Mixed Case', 'SELECT 1', 'fail')",
+		             role.trySql("SELECT 1", "fail", ""));
+		assertEquals("SELECT * FROM platform.\"try_session_script\"('north', 'analyst', 'it''s', 'continue', 'analyst', "
+		             + "'north')",
+		             grant.trySql("it's", "continue", null));
+		assertEquals("SELECT * FROM platform.\"try_session_script\"('north', '', 'SELECT 1', 'fail', 'analyst', 'north')",
+		             group.trySql("SELECT 1", "fail", "analyst"));
+		assertThrows(DBException.class, () -> group.trySql("SELECT 1", "fail", " "));
+		assertEquals("2 role analyst (edited): ok", AclScriptedObject.trialLine(
+		    row("pos", 2, "level", "role", "role", "analyst", "edited", true, "ok", true)));
+		assertEquals("3 grant: Catalog error at 2:1 - no such table", AclScriptedObject.trialLine(
+		    row("pos", 3, "level", "grant", "ok", false, "error_class", "Catalog", "line", 2, "column", 1, "message",
+		        "no such table")));
+		assertEquals("session: refused by the group script", AclScriptedObject.trialLine(
+		    row("level", "session", "ok", false, "message", "refused by the group script")));
+		assertEquals("session: served", AclScriptedObject.trialLine(row("level", "session", "ok", true)));
+	}
+
+	/** Spec 016: a source's cache reset levels - own set (also ''), back to the default; its refresh. */
+	@Test
+	public void sourceCacheResets() throws Exception {
+		List<Map<String, Object>> rows = List.of(
+		    row("database", "Phys", "type", "postgres", "attached", true, "level", "TABLE", "sql", "CALL t()", "origin", "set"),
+		    row("database", "Phys", "type", "postgres", "attached", true, "level", "SCHEMA", "sql", "SELECT 1", "origin",
+		        "default"),
+		    row("database", "Phys", "type", "postgres", "attached", true, "level", "SOURCE", "sql", "", "origin", "set"),
+		    row("database", "elsewhere", "type", null, "attached", false, "level", "TABLE", "sql", "", "origin", "default"));
+		List<Map<String, Object>> sources = AclSource.byDatabase(rows);
+		assertEquals(2, sources.size());
+		AclSource phys = new AclSource(null, null, sources.get(0));
+		assertTrue(phys.hasLevels());
+		assertTrue(phys.isAttached());
+		assertEquals("postgres", phys.getType());
+		assertTrue(phys.isOwn("TABLE"));
+		assertFalse(phys.isOwn("SCHEMA"));
+		assertEquals("SELECT 1", phys.getReset("SCHEMA"));
+		assertFalse(new AclSource(null, null, sources.get(1)).isAttached());
+
+		phys.setSchemaOwn(true);
+		phys.setSchemaReset("CALL s(${schema})");
+		phys.setTableOwn(false);
+		phys.setSourceReset("");
+		assertEquals(List.of("ALTER SOURCE Phys DROP CACHE RESET TABLE",
+		                     "ALTER SOURCE Phys SET CACHE RESET SCHEMA 'CALL s(${schema})'",
+		                     "ALTER SOURCE Phys SET CACHE RESET SOURCE ''"),
+		             phys.alterStatements(null, Set.of("tableOwn", "schemaOwn", "schemaReset", "sourceReset")));
+		// unticking a level that was the default writes nothing
+		AclSource again = new AclSource(null, null, sources.get(0));
+		again.setSchemaOwn(false);
+		assertEquals(List.of(), again.alterStatements(null, Set.of("schemaOwn")));
+		assertEquals("true", again.stored(null, "tableOwn"));
+		assertEquals("SELECT 1", again.stored(null, "schemaReset"));
+
+		assertEquals(List.of("REFRESH SOURCE Phys", "REFRESH SOURCE Phys.<schema>", "REFRESH SOURCE Phys.<schema>.<table>"),
+		             phys.operation(AclSource.REFRESH));
+		assertEquals("refresh_source", phys.operationFunction(AclSource.REFRESH));
+		assertFalse(phys.operationChangesTree(AclSource.REFRESH));
+		assertEquals(List.of(), new AclSource(null, null, sources.get(1)).operation(AclSource.REFRESH));
+		// a source the attached listing gave, on a node without the view: attached, its levels unread, not editable
+		AclSource listed = new AclSource(null, null, row("source", "my db"));
+		assertTrue(listed.isAttached());
+		assertFalse(listed.hasLevels());
+		assertFalse(listed.isEditable());
+		assertEquals(List.of("REFRESH SOURCE \"my db\"", "REFRESH SOURCE \"my db\".<schema>",
+		                     "REFRESH SOURCE \"my db\".<schema>.<table>"), listed.operation(AclSource.REFRESH));
+	}
+
 	@Test
 	public void functionsGroupsAndAdministration() throws Exception {
 		AclFunctionCategory category = new AclFunctionCategory(null, null, Map.of());

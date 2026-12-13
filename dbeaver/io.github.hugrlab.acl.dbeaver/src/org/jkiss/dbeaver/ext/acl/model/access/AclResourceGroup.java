@@ -16,9 +16,9 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
  * (spec 007.3). Written (spec 008.2): `CREATE RESOURCE GROUP g (limit value, …) [DEFAULT] [COMMENT …]`; `ALTER RESOURCE
  * GROUP g SET (limit value, …)` - the limits changed only (spec 120), `SET DEFAULT | DROP DEFAULT`, `SET COMMENT`;
  * `DROP RESOURCE GROUP g`. A limit is set or changed, never unset - the node refuses NULL (0 means "unlimited" where
- * the table says so).
+ * the table says so). Its session and user context scripts: {@link AclScriptedObject} (spec 016).
  */
-public class AclResourceGroup extends AclPlatformObject {
+public class AclResourceGroup extends AclScriptedObject {
 	static final List<String> LIMITS = List.of("window_start", "window_max", "batch_bytes", "max_result_rows",
 	                                           "queue_priority", "max_sessions");
 
@@ -137,6 +137,21 @@ public class AclResourceGroup extends AclPlatformObject {
 	}
 
 	@Override
+	protected String scriptGroup() {
+		return getName();
+	}
+
+	@Override
+	protected String scriptRole() {
+		return "";
+	}
+
+	@Override
+	public String scriptOwner() {
+		return "resource group";
+	}
+
+	@Override
 	public boolean isEditable() {
 		return true;
 	}
@@ -145,7 +160,7 @@ public class AclResourceGroup extends AclPlatformObject {
 	public Set<String> functionsFor(Action action) {
 		return switch (action) {
 			case CREATE -> Set.of("create_resource_group");
-			case EDIT -> Set.of("alter_resource_group");
+			case EDIT -> Set.of("alter_resource_group", "set_session_script", "drop_session_script");
 			case DELETE -> Set.of("drop_resource_group");
 		};
 	}
@@ -165,7 +180,7 @@ public class AclResourceGroup extends AclPlatformObject {
 		return switch (id) {
 			case "default" -> String.valueOf(Boolean.TRUE.equals(row.get("is_default")));
 			case "comment" -> text("comment");
-			default -> null;
+			default -> storedScript(id);
 		};
 	}
 
@@ -196,9 +211,12 @@ public class AclResourceGroup extends AclPlatformObject {
 		} catch (DBException e) {
 			limits = "";
 		}
-		return List.of("CREATE RESOURCE GROUP " + AclGrammar.ident(getName()) + " (" + limits + ")"
-		               + (isDefault() ? " DEFAULT" : "")
-		               + (AclGrammar.isBlank(getComment()) ? "" : " COMMENT " + AclGrammar.literal(getComment())));
+		List<String> out = new ArrayList<>();
+		out.add("CREATE RESOURCE GROUP " + AclGrammar.ident(getName()) + " (" + limits + ")"
+		        + (isDefault() ? " DEFAULT" : "")
+		        + (AclGrammar.isBlank(getComment()) ? "" : " COMMENT " + AclGrammar.literal(getComment())));
+		out.addAll(scriptStatements(null));
+		return out;
 	}
 
 	@Override
@@ -220,6 +238,7 @@ public class AclResourceGroup extends AclPlatformObject {
 		if (changed.contains("comment")) {
 			out.add(alter + " SET COMMENT " + AclGrammar.literal(getComment() == null ? "" : getComment()));
 		}
+		out.addAll(scriptStatements(changed));
 		return out;
 	}
 

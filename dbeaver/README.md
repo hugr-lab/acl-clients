@@ -102,6 +102,18 @@ control, view-as.
     with their members, function grants (a role or every role, grant or deny), resource groups (limits, default) and a
     role's groups; a role's administration bundles and its grants on `platform` and on sources (passthrough's). No
     field anywhere takes a key, a password or a client secret: those are the secrets service's, named.
+  - **Scripts** - a tab of a role's, a resource group's and a role's group grant's editor: its session script (run as
+    the node when a session opens) and its user context script (run on each call in the user's context), each with
+    On error (fail or continue). Save writes `ALTER ROLE r SET SESSION SCRIPT '…'` / `ALTER RESOURCE GROUP g [FOR
+    ROLE r] …`; an emptied script is dropped. **Try** runs what a session would run with the edited session script in
+    its place and shows each layer's answer (a group's names the role of the session); nothing is stored. The scripts
+    are the `policy` bundle's: anyone else is told the node does not show them.
+  - A source's **Cache reset** tab: per level (TABLE, SCHEMA, SOURCE) the SQL every other node runs to reset the
+    source's metadata cache after a DDL on it - its own (**Own script**, `ALTER SOURCE s SET CACHE RESET TABLE '…'`,
+    '' = nothing) or the extension's default (shown, unticked: `DROP CACHE RESET`). The Sources folder also lists
+    the databases only bound on this node (a script written for them, attached on other nodes). **Refresh the
+    source…** (the `cluster` bundle's) resets a source's cache on every node after a change made outside acl:
+    `REFRESH SOURCE s[.<schema>[.<table>]]`. A node with duckdb-acl specs 215 and 218.
   - The node (operate, cluster): a session's **Kill session…**, **Audit level…**, **Profile level…**; **Drain the node…**
     / **Resume the node…** on its Load row; the cluster profile's items (settings, sources, extensions - per group) on a
     cluster node, and **Add to the cluster profile…** on a drift entry (the places the node cannot know - a source's

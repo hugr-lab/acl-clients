@@ -455,6 +455,94 @@ public class LiveConsoleTest {
 		UIThreadRunnable.syncExec(() -> part.getSite().getPage().closeEditor(part, false));
 	}
 
+	/**
+	 * Spec 016: a role's Scripts tab - a session script typed there, tried as the role's session (nothing stored), and
+	 * previewed by Save as `ALTER ROLE … SET SESSION SCRIPT` (cancelled - the dev policy stays).
+	 */
+	@Test
+	public void aRolesScriptsTab() throws Exception {
+		LiveTreeTest.assumeNode();
+		SWTWorkbenchBot bot = new SWTWorkbenchBot();
+		org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem connection = bot.viewById(NAVIGATOR).bot().tree()
+		    .getTreeItem(steward().getName()).expand();
+		org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem roles = expandTo(bot, connection, "Access control", "Roles");
+		bot.waitUntil(new DefaultCondition() {
+			@Override
+			public boolean test() {
+				return roles.getNodes().contains("analyst");
+			}
+
+			@Override
+			public String getFailureMessage() {
+				return "no role analyst: " + roles.getNodes();
+			}
+		}, 30_000);
+		activateNavigator();
+		roles.getNode("analyst").doubleClick();
+		org.eclipse.swtbot.eclipse.finder.widgets.SWTBotEditor editor = waitForEditor(bot);
+		org.eclipse.ui.IEditorPart part = UIThreadRunnable.syncExec(() -> editor.getReference().getEditor(true));
+		org.jkiss.dbeaver.ui.editors.entity.EntityEditor entity = (org.jkiss.dbeaver.ui.editors.entity.EntityEditor) part;
+		try {
+			UIThreadRunnable.syncExec(() -> entity.switchFolder("io.github.hugrlab.acl.scripts"));
+			bot.waitUntil(new DefaultCondition() {
+				@Override
+				public boolean test() {
+					return editorTexts(entity).contains("scripts run as the node");
+				}
+
+				@Override
+				public String getFailureMessage() {
+					return "the Scripts tab says nothing of the scripts: " + editorTexts(entity);
+				}
+			}, 30_000);
+			org.eclipse.swt.custom.StyledText session = UIThreadRunnable.syncExec(() -> scriptField(part, "Session script"));
+			// Try on an empty script asks for one, without the node
+			clickButton(entity, "Try");
+			assertTrue(editorTexts(entity), editorTexts(entity).contains("The session script is empty"));
+			UIThreadRunnable.syncExec(() -> session.setText("SET VARIABLE t016ui = 1"));
+			clickButton(entity, "Try");
+			bot.waitUntil(new DefaultCondition() {
+				@Override
+				public boolean test() {
+					return editorTexts(entity).contains("session: served");
+				}
+
+				@Override
+				public String getFailureMessage() {
+					return "Try did not answer: " + editorTexts(entity);
+				}
+			}, 30_000);
+			assertTrue(editorTexts(entity), editorTexts(entity).contains("role analyst (edited): ok"));
+			UIThreadRunnable.asyncExec(() -> part.doSave(new org.eclipse.core.runtime.NullProgressMonitor()));
+			org.eclipse.swtbot.swt.finder.widgets.SWTBotShell persist = bot.shell("analyst - Persist Changes");
+			String preview = textsOf(persist);
+			persist.bot().button("Cancel").click();
+			assertTrue(preview, preview.contains("ALTER ROLE analyst SET SESSION SCRIPT 'SET VARIABLE t016ui = 1'"));
+		} finally {
+			UIThreadRunnable.syncExec(() -> part.getSite().getPage().closeEditor(part, false));
+		}
+	}
+
+	/** A script's editor on the Scripts tab: the StyledText in the shown group whose title starts with {@code title}. */
+	private static org.eclipse.swt.custom.StyledText scriptField(org.eclipse.ui.IEditorPart part, String title) {
+		java.util.ArrayDeque<org.eclipse.swt.widgets.Control> todo = new java.util.ArrayDeque<>();
+		todo.add(control(part));
+		while (!todo.isEmpty()) {
+			org.eclipse.swt.widgets.Control c = todo.poll();
+			if (c instanceof org.eclipse.swt.widgets.Group g && g.isVisible() && g.getText().startsWith(title)) {
+				for (org.eclipse.swt.widgets.Control child : g.getChildren()) {
+					if (child instanceof org.eclipse.swt.custom.StyledText t) {
+						return t;
+					}
+				}
+			}
+			if (c instanceof org.eclipse.swt.widgets.Composite composite) {
+				todo.addAll(java.util.Arrays.asList(composite.getChildren()));
+			}
+		}
+		throw new AssertionError("no group " + title + " on the Scripts tab");
+	}
+
 	/** Spec 008.2: a virtual function's parameters, result and template are on its Definition tab (the owner's ask). */
 	@Test
 	public void aFunctionsDefinitionTab() throws Exception {
