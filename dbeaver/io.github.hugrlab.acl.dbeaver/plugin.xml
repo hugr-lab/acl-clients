@@ -241,6 +241,7 @@
 		<manager class="org.jkiss.dbeaver.ext.acl.model.edit.AclManagers$AdminScopes" objectType="org.jkiss.dbeaver.ext.acl.model.access.AclAdminScope"/>
 		<manager class="org.jkiss.dbeaver.ext.acl.model.edit.AclManagers$PlatformGrants" objectType="org.jkiss.dbeaver.ext.acl.model.access.AclPlatformGrant"/>
 		<manager class="org.jkiss.dbeaver.ext.acl.model.edit.AclManagers$ClusterItems" objectType="org.jkiss.dbeaver.ext.acl.model.access.AclClusterItem"/>
+		<manager class="org.jkiss.dbeaver.ext.acl.model.edit.AclManagers$Sources" objectType="org.jkiss.dbeaver.ext.acl.model.access.AclSource"/>
 	</extension>
 
 	<!-- spec 008.1 addendum: a grant's row filter and column list in tabs of their own, each with Check (the node's
@@ -274,6 +275,20 @@
 		        main="false" label="Column list" description="Which columns of the source the table exposes, and how"
 		        position="additions_end" icon="#columns" type="folder">
 			<objectType name="org.jkiss.dbeaver.ext.acl.model.access.AclRelation"/>
+		</editor>
+		<!-- spec 016: the session and user context scripts of a role, a resource group and a role's grant of a group -->
+		<editor id="io.github.hugrlab.acl.scripts" class="org.jkiss.dbeaver.ext.acl.ui.grant.ScriptsPage"
+		        main="false" label="Scripts" description="The session script and the user context script - and Try"
+		        position="additions_end" icon="#sql_text" type="folder">
+			<objectType name="org.jkiss.dbeaver.ext.acl.model.access.AclRole"/>
+			<objectType name="org.jkiss.dbeaver.ext.acl.model.access.AclResourceGroup"/>
+			<objectType name="org.jkiss.dbeaver.ext.acl.model.access.AclRoleGroup"/>
+		</editor>
+		<!-- spec 016: a source's cache reset scripts per level -->
+		<editor id="io.github.hugrlab.acl.source.cachereset" class="org.jkiss.dbeaver.ext.acl.ui.grant.CacheResetPage"
+		        main="false" label="Cache reset" description="The SQL every other node runs to reset the source's metadata cache"
+		        position="additions_end" icon="#sql_text" type="folder">
+			<objectType name="org.jkiss.dbeaver.ext.acl.model.access.AclSource"/>
 		</editor>
 	</extension>
 
@@ -393,6 +408,20 @@
 							<and>
 								<instanceof value="org.jkiss.dbeaver.model.navigator.DBNDatabaseNode"/>
 								<test property="io.github.hugrlab.acl.run" args="refresh" forcePluginActivation="true"/>
+							</and>
+						</iterate>
+					</with>
+				</visibleWhen>
+			</command>
+			<command commandId="io.github.hugrlab.acl.run" label="Refresh the source…" tooltip="Reset the source's metadata cache on every node (REFRESH SOURCE)" style="push">
+				<parameter name="io.github.hugrlab.acl.run.kind" value="refresh_source"/>
+				<visibleWhen checkEnabled="false">
+					<with variable="selection">
+						<count value="1"/>
+						<iterate ifEmpty="false">
+							<and>
+								<instanceof value="org.jkiss.dbeaver.model.navigator.DBNDatabaseNode"/>
+								<test property="io.github.hugrlab.acl.run" args="refresh_source" forcePluginActivation="true"/>
 							</and>
 						</iterate>
 					</with>

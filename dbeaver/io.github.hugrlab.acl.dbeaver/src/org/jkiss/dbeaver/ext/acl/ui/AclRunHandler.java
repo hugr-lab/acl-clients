@@ -82,6 +82,9 @@ public class AclRunHandler extends AbstractHandler {
 						}
 					});
 				}
+				if (!operable.operationChangesTree(kind)) {
+					return Status.OK_STATUS;
+				}
 				try {
 					DBNDatabaseNode parent = DBWorkbench.getPlatform().getNavigatorModel().getNodeByObject(catalog);
 					if (parent != null) {

@@ -18,4 +18,9 @@ public interface Operable {
 
 	/** The platform function the operation compiles to; null = judged by the node alone. */
 	String operationFunction(String kind);
+
+	/** Whether the tree under its parent is read again after it ran (a source's refresh changes nothing shown). */
+	default boolean operationChangesTree(String kind) {
+		return true;
+	}
 }

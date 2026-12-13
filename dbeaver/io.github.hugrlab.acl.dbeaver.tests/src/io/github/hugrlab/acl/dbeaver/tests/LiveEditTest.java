@@ -3,6 +3,7 @@ package io.github.hugrlab.acl.dbeaver.tests;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -35,6 +36,8 @@ import org.jkiss.dbeaver.ext.acl.model.access.AclObjectGrant;
 import org.jkiss.dbeaver.ext.acl.model.access.AclPlatformObject;
 import org.jkiss.dbeaver.ext.acl.model.access.AclRelation;
 import org.jkiss.dbeaver.ext.acl.model.access.AclRole;
+import org.jkiss.dbeaver.ext.acl.model.access.AclScriptedObject;
+import org.jkiss.dbeaver.ext.acl.model.access.AclSource;
 import org.jkiss.dbeaver.ext.acl.model.access.AclVirtualCatalog;
 import org.jkiss.dbeaver.ext.acl.model.access.PlatformSql;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -637,6 +640,103 @@ public class LiveEditTest {
 			fail("policy hands out no bundle");
 		} catch (Exception expected) {
 			assertTrue(rows(acl, PlatformSql.view("admins", "role", "t008_mapped")).isEmpty());
+		}
+	}
+
+	/**
+	 * Spec 016: a role's, a group's and a grant's scripts set and dropped through their managers, a session script
+	 * tried; a source's cache reset level set and back to the default; the refresh not offered to the policy bundle.
+	 */
+	@Test
+	public void scriptsAndASourcesCacheReset() throws Exception {
+		LiveTreeTest.assumeNode();
+		AclDataSource acl = steward();
+		run(acl, "DROP RESOURCE GROUP IF EXISTS t016_group");
+		run(acl, "DROP ROLE IF EXISTS t016_role");
+		run(acl, "CREATE ROLE t016_role");
+		run(acl, "CREATE RESOURCE GROUP t016_group (max_sessions 0)");
+		run(acl, "GRANT RESOURCE GROUP t016_group TO ROLE t016_role");
+		try {
+			acl.refreshObject(MONITOR);
+			AclRole role = find(acl.getAccessRoles(MONITOR), "t016_role");
+			assertNotNull(role);
+			DBECommandContext roleScripts = context(acl);
+			set(roleScripts, role, AclScriptedObject.SESSION_SCRIPT, "SET VARIABLE t016 = 'role'");
+			set(roleScripts, role, AclScriptedObject.CALL_SCRIPT, "SET VARIABLE t016c = 1");
+			set(roleScripts, role, AclScriptedObject.CALL_ON_ERROR, "continue");
+			assertEquals(List.of("ALTER ROLE t016_role SET SESSION SCRIPT 'SET VARIABLE t016 = ''role'''",
+			                     "ALTER ROLE t016_role SET USER CONTEXT SCRIPT 'SET VARIABLE t016c = 1' ON ERROR CONTINUE"),
+			             script(roleScripts));
+			roleScripts.saveChanges(MONITOR, new HashMap<>());
+			Map<String, Object> stored = rows(acl, PlatformSql.view("roles", "role", "t016_role")).get(0);
+			assertEquals("SET VARIABLE t016 = 'role'", stored.get("session_script"));
+			assertEquals("continue", stored.get("call_on_error"));
+			role.refreshObject(MONITOR);
+			assertEquals("SET VARIABLE t016 = 'role'", role.getSessionScript());
+
+			// a trial: the role's session, its edited script in place - nothing stored
+			List<Map<String, Object>> trial = role.trySessionScript(MONITOR, "SELECT error('t016')", "fail", "");
+			String said = trial.stream().map(AclScriptedObject::trialLine).reduce("", (x, y) -> x + y + "\n");
+			assertTrue(said, said.contains("(edited): ") && said.contains("t016"));
+			assertTrue(said, said.contains("session: refused"));
+			assertEquals("SET VARIABLE t016 = 'role'",
+			             rows(acl, PlatformSql.view("roles", "role", "t016_role")).get(0).get("session_script"));
+
+			// the grant's script, then dropped by emptying it
+			AclRoleGroup grant = find(role.getResourceGroups(MONITOR), "t016_group");
+			assertNotNull(grant);
+			DBECommandContext grantScripts = context(acl);
+			set(grantScripts, grant, AclScriptedObject.SESSION_SCRIPT, "SET VARIABLE t016g = 1");
+			assertEquals(List.of("ALTER RESOURCE GROUP t016_group FOR ROLE t016_role SET SESSION SCRIPT "
+			                     + "'SET VARIABLE t016g = 1'"), script(grantScripts));
+			grantScripts.saveChanges(MONITOR, new HashMap<>());
+			grant.refreshObject(MONITOR);
+			assertEquals("SET VARIABLE t016g = 1", grant.getSessionScript());
+			DBECommandContext dropIt = context(acl);
+			set(dropIt, grant, AclScriptedObject.SESSION_SCRIPT, "");
+			assertEquals(List.of("ALTER RESOURCE GROUP t016_group FOR ROLE t016_role DROP SESSION SCRIPT"), script(dropIt));
+			dropIt.saveChanges(MONITOR, new HashMap<>());
+			assertNull(rows(acl, PlatformSql.view("role_resource_groups", "group", "t016_group", "role", "t016_role"))
+			               .get(0).get("session_script"));
+
+			// the group's own; its trial names the session's role
+			AclResourceGroup group = find(acl.getAccessResourceGroups(MONITOR), "t016_group");
+			assertNotNull(group);
+			DBECommandContext groupScripts = context(acl);
+			set(groupScripts, group, AclScriptedObject.SESSION_SCRIPT, "SET VARIABLE t016r = 1");
+			set(groupScripts, group, AclScriptedObject.SESSION_ON_ERROR, "continue");
+			groupScripts.saveChanges(MONITOR, new HashMap<>());
+			assertEquals("continue", rows(acl, PlatformSql.view("resource_groups", "group", "t016_group")).get(0)
+			                             .get("session_on_error"));
+			List<Map<String, Object>> groupTrial = group.trySessionScript(MONITOR, "SELECT 1", "fail", "t016_role");
+			assertTrue(groupTrial.stream().anyMatch(r -> "session".equals(r.get("level")) && Boolean.TRUE.equals(r.get("ok"))));
+
+			// a source's cache reset: the default database's TABLE level, its own and back to the default
+			AclSource memory = find(acl.getAccessSources(MONITOR), "memory");
+			assertNotNull("the default database is a source", memory);
+			assertTrue(memory.hasLevels());
+			assertFalse(memory.isOwn("TABLE"));
+			DBECommandContext reset = context(acl);
+			set(reset, memory, "tableOwn", true);
+			set(reset, memory, "tableReset", "SELECT 't016'");
+			assertEquals(List.of("ALTER SOURCE memory SET CACHE RESET TABLE 'SELECT ''t016'''"), script(reset));
+			reset.saveChanges(MONITOR, new HashMap<>());
+			memory.refreshObject(MONITOR);
+			assertTrue(memory.isOwn("TABLE"));
+			assertEquals("SELECT 't016'", memory.getReset("TABLE"));
+			DBECommandContext back = context(acl);
+			set(back, memory, "tableOwn", false);
+			assertEquals(List.of("ALTER SOURCE memory DROP CACHE RESET TABLE"), script(back));
+			back.saveChanges(MONITOR, new HashMap<>());
+			memory.refreshObject(MONITOR);
+			assertFalse(memory.isOwn("TABLE"));
+
+			// the refresh is the cluster bundle's: not offered to policy
+			assertFalse(acl.console().mayCall(memory.operationFunction(AclSource.REFRESH), null));
+		} finally {
+			run(acl, "ALTER SOURCE memory DROP CACHE RESET");
+			run(acl, "DROP RESOURCE GROUP IF EXISTS t016_group");
+			run(acl, "DROP ROLE IF EXISTS t016_role");
 		}
 	}
 

@@ -213,12 +213,12 @@ public abstract class AclPlatformObject implements DBSObject, DBPRefreshableObje
 		if (sql == null || !persisted) {
 			return out;
 		}
-		List<Map<String, Object>> rows = dataSource.platformRows(monitor, sql);
-		if (rows.isEmpty()) {
+		Map<String, Object> self = selfRow(dataSource.platformRows(monitor, sql));
+		if (self == null) {
 			out.put("", new String[] {getName(), null});
 			return out;
 		}
-		AclPlatformObject now = sameKind(rows.get(0));
+		AclPlatformObject now = sameKind(self);
 		for (String id : changed) {
 			String was = stored(monitor, id);
 			String is = now.stored(monitor, id);
@@ -227,6 +227,13 @@ public abstract class AclPlatformObject implements DBSObject, DBPRefreshableObje
 			}
 		}
 		return out;
+	}
+
+	/** Its own row out of what {@link #selfSql} answered (null: gone) - the first; a class read from several rows of
+	 *  its view (a source's levels) makes the one row it is built from. */
+	@Nullable
+	protected Map<String, Object> selfRow(List<Map<String, Object>> rows) {
+		return rows.isEmpty() ? null : rows.get(0);
 	}
 
 	/** An object of this class over another row (the constructor every class of the branch has). */
@@ -274,10 +281,10 @@ public abstract class AclPlatformObject implements DBSObject, DBPRefreshableObje
 		loaded.clear();
 		String sql = selfSql();
 		if (sql != null && persisted) {
-			List<Map<String, Object>> rows = dataSource.platformRows(monitor, sql);
-			if (!rows.isEmpty()) {
+			Map<String, Object> self = selfRow(dataSource.platformRows(monitor, sql));
+			if (self != null) {
 				row.clear();
-				row.putAll(rows.get(0));
+				row.putAll(self);
 				edits.clear();
 				creating = false;
 			}

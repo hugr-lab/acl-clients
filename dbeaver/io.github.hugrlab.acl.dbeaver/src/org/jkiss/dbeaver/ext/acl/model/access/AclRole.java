@@ -15,9 +15,10 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 /**
  * A role (platform.roles). Read: one property per column of its view (spec 007.3). Written (spec 008.1): `CREATE ROLE r
  * [CLAIMS (…)]`, then `ALTER ROLE r SET COMMENT` - CREATE has no comment clause -; a change of the claims is `ALTER ROLE
- * r SET CLAIMS (…)` (the whole list - that is the form), of the comment `SET COMMENT`; dropped by `DROP ROLE r`.
+ * r SET CLAIMS (…)` (the whole list - that is the form), of the comment `SET COMMENT`; dropped by `DROP ROLE r`. Its
+ * session and user context scripts: {@link AclScriptedObject} (spec 016).
  */
-public class AclRole extends AclPlatformObject {
+public class AclRole extends AclScriptedObject {
 	public AclRole(AclDataSource dataSource, DBSObject parent, Map<String, Object> row) {
 		super(dataSource, parent, row);
 	}
@@ -68,6 +69,21 @@ public class AclRole extends AclPlatformObject {
 	}
 
 	@Override
+	protected String scriptGroup() {
+		return "";
+	}
+
+	@Override
+	protected String scriptRole() {
+		return getName();
+	}
+
+	@Override
+	public String scriptOwner() {
+		return "role";
+	}
+
+	@Override
 	public boolean isEditable() {
 		return true;
 	}
@@ -76,7 +92,7 @@ public class AclRole extends AclPlatformObject {
 	public Set<String> functionsFor(Action action) {
 		return switch (action) {
 			case CREATE -> Set.of("create_role");
-			case EDIT -> Set.of("alter_role", "comment_role");
+			case EDIT -> Set.of("alter_role", "comment_role", "set_session_script", "drop_session_script");
 			case DELETE -> Set.of("drop_role");
 		};
 	}
@@ -91,7 +107,7 @@ public class AclRole extends AclPlatformObject {
 		return switch (id) {
 			case "comment" -> text("comment");
 			case "defaultClaims" -> storedClaims(monitor);
-			default -> null;
+			default -> storedScript(id);
 		};
 	}
 
@@ -104,6 +120,7 @@ public class AclRole extends AclPlatformObject {
 		if (!AclGrammar.isBlank(getComment())) {
 			out.add("ALTER ROLE " + role + " SET COMMENT " + AclGrammar.literal(getComment()));
 		}
+		out.addAll(scriptStatements(null));
 		return out;
 	}
 
@@ -118,6 +135,7 @@ public class AclRole extends AclPlatformObject {
 		if (changed.contains("comment")) {
 			out.add("ALTER ROLE " + role + " SET COMMENT " + AclGrammar.literal(getComment()));
 		}
+		out.addAll(scriptStatements(changed));
 		return out;
 	}
 
