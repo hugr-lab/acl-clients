@@ -19,6 +19,9 @@ import java.util.Properties;
  *
  * ACL_HOST / ACL_PORT name the door (localhost:32800); ACL_INSECURE=1 skips certificate verification
  * (the dev node's self-signed certificate) - never in production.
+ *
+ * Arrow's driver (19) ends the door's session at close only for a connection with a {@code catalog} property, which the
+ * door refuses: the session lives until the node's idle timeout. The acl driver (jdbc/) ends it at close (spec 017).
  */
 public final class Connect {
 	public static void main(String[] args) throws Exception {

@@ -50,6 +50,7 @@ final class AclConnection extends ForwardingConnection implements AclIngest {
 			}
 		} catch (SQLException e) {
 			try {
+				FlightSessionEnd.send(arrow); // a refused connect may have opened a session (a warm call ran)
 				arrow.close();
 			} catch (SQLException closing) {
 				e.addSuppressed(closing);
@@ -104,6 +105,13 @@ final class AclConnection extends ForwardingConnection implements AclIngest {
 				current = null;
 			}
 		}
+	}
+
+	/** Ends the node's session first (spec 017: Arrow's close sends no CloseSession without a catalog property). */
+	@Override
+	public void close() throws SQLException {
+		FlightSessionEnd.send(delegate);
+		delegate.close();
 	}
 
 	/** Arrow's connection: what the metadata listings run on, never prefixed. */

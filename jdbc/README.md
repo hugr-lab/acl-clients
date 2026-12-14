@@ -46,7 +46,8 @@ shows one browser window.
 
 The door checks the token when the connection is made. After that, the connection is a session on
 the node that lasts until it is closed or idle (duckdb-acl spec 059, `acl_session_token_binding =
-'connect'`). A token that expires in the middle of a connection therefore does not break it. The next
+'connect'`). `close()` ends it on the node at once (Flight SQL's `CloseSession`, spec 017) - without it the node
+would keep it until its idle timeout, counted against its session limits. A token that expires in the middle of a connection therefore does not break it. The next
 connection gets a fresh token, silently.
 
 ## Properties
