@@ -45,6 +45,15 @@ foreach (var endpoint in info.Endpoints) {
 		Print(batch);
 	}
 }
+// End the door's session now (Flight SQL's CloseSession, an empty request; the bearer and the cookie name it), else
+// it lives until the node's idle timeout and counts against its session limits.
+try {
+	using var close = flight.DoAction(new FlightAction("CloseSession"), options.Headers);
+	await foreach (var _ in close.ResponseStream.ReadAllAsync()) {
+	}
+} catch (RpcException) {
+	// a node without it, or gone: its idle timeout ends the session
+}
 return 0;
 
 // The Flight password handshake: `authorization: Basic` on Handshake; the door answers the bearer the
