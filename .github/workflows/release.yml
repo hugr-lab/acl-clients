@@ -37,6 +37,7 @@ jobs:
         run: |
           jar="jdbc/target/acl-jdbc-${GITHUB_REF_NAME#v}-all.jar"
           sha256sum "$jar" | sed 's|jdbc/target/||' > "$jar.sha256"
+          (cd jdbc/target && sha256sum -c "$(basename "$jar").sha256")
           gh release create "$GITHUB_REF_NAME" "$jar" "$jar.sha256" --title "acl-jdbc ${GITHUB_REF_NAME}" \
             --notes "The duckdb-acl JDBC driver, and (\`acl-dbeaver-*.zip\`, added by the next job) the DBeaver plugin with the driver inside: Help → Install New Software → Add → Archive. Without the plugin, add \`$(basename "$jar")\` in DBeaver's Driver Manager (class \`io.github.hugrlab.acl.jdbc.AclDriver\`, URL \`jdbc:acl://{host}:{port}\`) - see the README."
       - name: Maven Central
@@ -106,7 +107,10 @@ jobs:
         run: |
           zip="dbeaver/io.github.hugrlab.acl.dbeaver.site/target/acl-dbeaver-${GITHUB_REF_NAME#v}.zip"
           mv dbeaver/io.github.hugrlab.acl.dbeaver.site/target/io.github.hugrlab.acl.dbeaver.site-*.zip "$zip"
-          sha256sum "$zip" | sed 's|.*/||' > "$zip.sha256"
+          # the digest file names the zip without its folder - `sha256sum -c` is run on it as the docs say (a greedy
+          # `sed 's|.*/||'` took the digest off with the folder: v0.1.1 / v0.1.2 shipped a file of the name alone)
+          (cd "$(dirname "$zip")" && sha256sum "$(basename "$zip")" > "$(basename "$zip").sha256" &&
+            sha256sum -c "$(basename "$zip").sha256")
           gh release upload "$GITHUB_REF_NAME" "$zip" "$zip.sha256" -R "$GITHUB_REPOSITORY"
       # spec 012: a final release (no `-` in the tag) is the update site DBeaver installs from and updates against -
       # https://hugr-lab.github.io/acl-clients/dbeaver/ (Help -> Install New Software); an rc stays a zip on its release
