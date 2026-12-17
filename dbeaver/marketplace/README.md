@@ -14,6 +14,11 @@ the logo and the screenshots, submit. A new listing is public once a moderator a
 Later releases need nothing here: each final tag replaces the update site, and the listing keeps pointing at it. Edit the
 listing (its **Edit** tab) when the description or the supported DBeaver version changes.
 
+Current for v0.1.2 (2026-12-17): the update site serves 0.1.2; DBeaver CE 26.3.0 (Eclipse 2026-12, a Java 25 runtime)
+installs the release's own zip (p2's director: the request is satisfiable), and the plugin compiles against 26.3.0's
+bundles with its unit tests and the UI tests that need no node passing. The build itself stays on 26.2.2: 26.3's bundles
+require Java 25, and a plugin built for them would not run on 26.2's Java 21.
+
 ## Fields
 
 | Field | Value |
@@ -29,7 +34,7 @@ listing (its **Edit** tab) when the description or the supported DBeaver version
 | Categories | Database, Tools |
 | Tags | hugr, dbeaver, duckdb, data platform, access control, row-level security, flight sql, jdbc |
 | Platforms | Windows, macOS, Linux |
-| Eclipse release | 2026-09 (DBeaver CE 26.2) |
+| Eclipse release | 2026-09, 2026-12 (DBeaver CE 26.2, 26.3) |
 | Status | Beta (0.1.x) |
 
 ## Teaser (short description)
@@ -50,9 +55,9 @@ configure.
   functions - with DuckDB's types and the objects' comments.
 - **For administrators**: roles and their grants (capabilities, row filters, column tests and masks, versions) with the
   effective rights they give; virtual catalogs and their check, each finding with the repair to run; sources and who
-  reads them; issuers, clients and role mappings; function categories, resource groups, sessions, the node's load and
-  the cluster's profile - edited with DBeaver's own actions, every change shown as the statements it runs before it
-  runs.
+  reads them, and a source's cache reset; issuers, clients and role mappings; function categories, resource groups,
+  the scripts a role's or a group's sessions and calls run, sessions, the node's load and the cluster's profile -
+  edited with DBeaver's own actions, every change shown as the statements it runs before it runs.
 - **View as role**: the catalog exactly as a role sees it - what a user holding it gets in their own DBeaver.
 - **Native console**: plain SQL on a node's physical databases, for the platform's passthrough administrator alone.
 
