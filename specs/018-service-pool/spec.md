@@ -34,8 +34,9 @@ pool, use it, release it** - with one option on the acquire: **act as** a user.
   result stream holds it. `MaxConns` bounds the sessions, `MinConns` keeps some open; an acquire waits (bounded by its
   context / timeout) when all are leased.
 - **`ActAs(token)` binds the lease to a user**: every call the lease makes carries `x-acl-act-as: <token>` - the
-  statement's GetFlightInfo and DoGet, a prepared statement's calls, the catalog RPCs (so `GetObjects` /
-  `GetTableSchema` list the USER's catalog: an agent's lazy introspection), a bulk ingest. Release takes the header off
+  statement's GetFlightInfo and DoGet, a prepared statement's calls, the catalog RPCs, a bulk ingest - so whatever the
+  lease reads of the catalog is the USER's. Walking that catalog is spec 019's: level by level, paged, never
+  `GetObjects` of everything. Release takes the header off
   and closes what the lease prepared (a prepared handle is bound to the user and the session). An acquire without
   `ActAs` is the pool's own principal - for the service's own reads; its role should hold no data grants.
 - **What a lease acting for a user refuses itself**, before the node does: a transaction (Begin / autocommit off /
@@ -93,7 +94,7 @@ if err != nil {
 defer conn.Release()
 rows, err := conn.Query(ctx, "SELECT id, amount FROM sales.orders WHERE region = ?", "north") // array.RecordReader
 n, err := conn.Exec(ctx, "UPDATE sales.orders SET ... WHERE id = ?", 7)
-objects, err := conn.ADBC().GetObjects(ctx, adbc.ObjectDepthTables, nil, nil, nil, nil, nil) // the user's catalog
+schemas, err := conn.Schemas(ctx, "sales", "", aclpool.Page{Limit: 100}) // the user's catalog, one level (spec 019)
 
 // one statement: acquire, run, release when the reader is released
 rows, err = pool.Query(ctx, aclpool.ActAs(userToken), "SELECT count(*) FROM sales.orders")
