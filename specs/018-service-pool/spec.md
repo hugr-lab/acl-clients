@@ -248,6 +248,8 @@ DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcT
 4. Order: Go (the platform's MCP service and the demo checker are Go), the ADBC driver (spec 019, which Python's
    package carries), Python, Java.
 5. The user's token: as it is, or exchanged by the library (above) - not left to each service.
+6. Python's pool sits on the ADBC driver of spec 019 and binds a lease with its service option `acl.act_as` ("in ADBC
+   we keep it as a service option"): the sign-in and the exchange are written once, in Go.
 
 ## Alternatives considered
 
