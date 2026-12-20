@@ -166,11 +166,11 @@ docs give:
   OpenBao renders and rotates.
 
 Two pieces outside this repository, each a spec of its own:
-- **duckdb-acl**: a cluster's own issuer (`https://kubernetes.default.svc…`) publishes its discovery document and keys
+- **duckdb-acl spec 225**: a cluster's own issuer (`https://kubernetes.default.svc…`) publishes its discovery document and keys
   only on the API server, to service accounts (the default `system:service-account-issuer-discovery` binding) - the
   node reads them with its own service account token and the cluster's CA, as Keycloak does. A managed cluster's
   public issuer needs nothing.
-- **hugr-platform**: its cluster's issuer in the first policy, and a service registered by its namespace and account
+- **hugr-platform spec 031**: its cluster's issuer in the first policy, and a service registered by its namespace and account
   (the chart's values or the console) - the client and the pool role written for it.
 
 ## The libraries
@@ -311,7 +311,7 @@ DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcT
 7. Deployment: a service's identity is its workload's where it can be (above); a credential is always a source, never
    a value. The cloud credentials of the nodes' sources are not this spec's, and not tresor's for now.
 8. One documentation for every client (JDBC, DBeaver, the ADBC driver, the pools, signing in, a service next to the
-   platform), embedded in the platform's documentation site as the node's pages are (hugr-platform spec 029).
+   platform), embedded in the platform's documentation site as the node's pages are (hugr-platform specs 029, 032).
 
 ## Alternatives considered
 
