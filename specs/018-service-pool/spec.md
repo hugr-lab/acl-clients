@@ -83,24 +83,48 @@ offered (names and URLs - nothing secret is in the answer); the service sets `is
 the pool opens; a refresh uses the endpoint it found. `issuer` takes the door's name for the issuer or its URL, as
 spec 015's `x-acl-issuer` does.
 
+### A source, never a value
+
+Every credential the library uses is named by **where it is read** - a file, a cloud's metadata endpoint, an
+environment variable (for a developer's machine; a deployment's manifests pin nothing) - and read there again at each sign-in, never kept between them and never given as a value in a
+configuration, an argument, a log, an error. Whatever rotates it - the kubelet, Vault / OpenBao's agent or its CSI
+driver rendering into a file, a SPIFFE helper, the cloud - the pool picks the new one up without a restart, and the
+service's manifests hold no secret.
+
 ### The pool's own principal
 
-One of three, each refreshed ahead of its `exp` and put on each session at acquire. Under
+One of these, each refreshed ahead of its `exp` and put on each session at acquire. Under
 `acl_session_token_binding='connect'` a stale bearer still runs an open session but opens no new one - and a session
 opens anew whenever the front moves it, so a pool never lets its bearer go stale.
 
-- **An IdP's service account**: OAuth client credentials at the issuer's token endpoint (`client_id`; the secret read
-  from a file or the environment).
+- **The workload's identity** - the way in a cloud: a JWT that proves the service's workload, managed where the
+  workload runs, with no secret at all. Its sources:
+  - **a file**: a Kubernetes projected service account token with the platform's audience (any namespace; the kubelet
+    renews it at 80 % of its lifetime, the pool reads the file again), AKS workload identity's token file, a SPIFFE
+    JWT-SVID, a token Vault / OpenBao's agent renders;
+  - **GCP**: the metadata server's identity token for an `audience` (GCE, GKE, Cloud Run, Functions);
+  - **Azure**: the managed identity endpoint (IMDS, or `IDENTITY_ENDPOINT` on App Service / Container Apps /
+    Functions) - an Entra token for the platform's application;
+  - **AWS**: STS `GetWebIdentityToken` (IAM outbound identity federation) - a JWT for the role, with our audience; it
+    is SigV4-signed, so it lives in a module of its own with the AWS SDK, kept out of the core.
+
+  The token is used one of two ways:
+  - **directly**: it is the pool's bearer, and the node trusts its issuer (the cluster's, Google's, the Entra tenant,
+    AWS's, Vault's) by the policy's `ISSUER` and a `CLIENT` with `AUDIENCES`, `REQUIRE sub = '…'` and `ROLES CONSTANT
+    (<pool role>)` (duckdb-acl spec 095 as it is);
+  - **as the client assertion** (RFC 7523, `client_assertion_type=…:jwt-bearer`) of client credentials at the
+    platform's IdP - Keycloak's "signed JWT issued by an identity provider" (Kubernetes, SPIFFE, OIDC), Entra's
+    federated credentials: the node then sees an ordinary IdP token, the roles kept at the IdP. The same assertion
+    authenticates the users' token exchange, so the exchange needs no secret either.
+- **An IdP's service account with a secret**: client credentials, the secret read from a file or the environment (a
+  file Vault / OpenBao renders and rotates).
 - **A native user of the node** (duckdb-acl spec 192): the door's Basic handshake with `x-acl-sign-in: native`
   (spec 206; our spec 015's `account=native`), whose answer is the user's ticket `acl1.<payload>.<mac>` - its `exp`
   read from the payload, as the JDBC driver's `Tokens.ofBearer` does (`acl_user_ticket_lifetime`, 12 h by default). The
-  pool signs in again before that `exp`. The ticket verifies on every node of a cluster, so through the front too. The
-  right to act for users is the native user's roles' (`ALTER ROLE … SET ACT FOR ROLES`), as for any principal.
+  pool signs in again before that `exp`, reading the password again. The ticket verifies on every node of a cluster,
+  so through the front too. The right to act for users is the native user's roles' (`ALTER ROLE … SET ACT FOR
+  ROLES`), as for any principal.
 - **The caller's own token source** (a function / an interface), for anything else.
-
-The password and the client secret are read from their file or variable **at each sign-in**, not kept: a rotated
-secret is picked up, and nothing outlives the call that used it. Neither ever goes into a configuration string, an
-argument, a log, an error.
 
 ### The user's token
 
@@ -113,14 +137,41 @@ for affinity and to refuse an expired token without a round trip. Two ways it re
 - **Exchanged** (`UserTokens: Exchange{…}`): the token the service received - for the service's own audience, as an MCP
   client sends one - is exchanged at the IdP (RFC 8693: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`,
   `subject_token` the user's, `audience` the platform's) for the user's token for the platform; the exchanged token is
-  what `ActAs` sends. The exchange runs as the pool's client (client credentials) or, when the pool's principal is a
-  native user, as an exchange client of its own (`client_id` + secret file). The subject token type and any further
+  what `ActAs` sends. The exchange runs as the pool's IdP client (its workload assertion or its secret) or, when the
+  pool's principal is not one (a workload token used directly, a native user), as an exchange client of its own,
+  authenticated the same two ways. The subject token type and any further
   form parameters are options, so an IdP's own variant fits (Keycloak's standard token exchange is internal to
   internal; an external IdP's token is its legacy preview feature, or that IdP named in the policy instead).
   - An exchanged token is kept **in memory only**, keyed by a hash of the user's token, until shortly before the
     earlier of the two tokens' `exp`; the cache is bounded (least recently used goes). It saves the IdP an exchange
     per statement of one user's request. Nothing is written anywhere.
   - A refusal is typed with the IdP's `error` code, never a token.
+
+## A service next to the platform
+
+The services around the platform run in the same clouds, usually the same Kubernetes cluster, in namespaces of their
+own. The aim (the owner, 2026-12-20): no credential pinned in an environment variable or anywhere else, rotation where
+a secret is unavoidable (Vault / OpenBao), the service's identity managed in the cloud it runs in. The recipe the
+docs give:
+
+- **In the platform's cluster**: a service account per service in its namespace and a projected token volume with the
+  platform's audience; the pool's principal is that file, used directly. The policy trusts the cluster's issuer and
+  names the service: a `CLIENT` with `REQUIRE sub = 'system:serviceaccount:<namespace>:<account>'` and `ROLES
+  CONSTANT (<pool role>)`, the pool role's `ACT FOR ROLES (…)`. Nothing secret in the service's manifests; nothing to
+  rotate by hand. Users' tokens exchanged (if they must be) by an IdP client that authenticates with the same token.
+- **In another cluster or cloud**: its public OIDC issuer (AKS, EKS and GKE publish one), or the cloud's own identity
+  (an Entra managed identity, a Google service account, an AWS role) - the node trusts that issuer, or the platform's
+  IdP federates it.
+- **Where a secret cannot be avoided** (an IdP without federated client authentication, a native user): a file Vault /
+  OpenBao renders and rotates.
+
+Two pieces outside this repository, each a spec of its own:
+- **duckdb-acl**: a cluster's own issuer (`https://kubernetes.default.svc…`) publishes its discovery document and keys
+  only on the API server, to service accounts (the default `system:service-account-issuer-discovery` binding) - the
+  node reads them with its own service account token and the cluster's CA, as Keycloak does. A managed cluster's
+  public issuer needs nothing.
+- **hugr-platform**: its cluster's issuer in the first policy, and a service registered by its namespace and account
+  (the chart's values or the console) - the client and the pool role written for it.
 
 ## The libraries
 
@@ -138,7 +189,9 @@ an `adbc.Connection` with the cookie middleware (one jar per connection); header
 ```go
 pool, err := aclpool.New(ctx, aclpool.Config{
 	URI:        "grpc+tls://hugr.example.org:32010",
-	Principal:  aclpool.ClientCredentials("mcp", aclpool.SecretFile("/run/secrets/mcp")), // the IdP: the node's only one
+	Principal:  aclpool.Workload(aclpool.TokenFile("/var/run/secrets/hugr/token")), // a projected token, used directly
+	// or: aclpool.ClientCredentials("mcp", aclpool.Assertion(aclpool.TokenFile(...)))  - at the IdP (the node's only one)
+	// or: aclpool.ClientCredentials("mcp", aclpool.SecretFile("/run/secrets/mcp"))       - a file Vault renders
 	// or: aclpool.NativeUser("mcp-pool", aclpool.SecretFile("/run/secrets/mcp-pool"))
 	UserTokens: aclpool.Exchange{Audience: "hugr"}, // or nothing: users' tokens go as they are
 	MaxConns:   16,
@@ -168,10 +221,10 @@ An asyncio pool for async servers (an MCP server is one) runs the driver's calls
 GIL.
 
 ```python
-from hugr_acl import Pool, AsyncPool, client_credentials, exchange
+from hugr_acl import Pool, AsyncPool, workload, exchange
 
 pool = Pool("grpc+tls://hugr.example.org:32010",
-            principal=client_credentials("mcp", secret_file="/run/secrets/mcp"),
+            principal=workload(token_file="/var/run/secrets/hugr/token"),
             user_tokens=exchange(audience="hugr"),
             max_size=16)
 with pool.connection(act_as=user_token) as conn:
@@ -195,7 +248,7 @@ driver already signs a native user in at the door (specs 014 / 015) and asks the
 
 ```java
 AclPool pool = AclPool.builder("jdbc:acl://hugr.example.org:32010")
-		.clientCredentials("mcp", Path.of("/run/secrets/mcp"))    // or .nativeUser("mcp-pool", Path.of(...))
+		.workload(Path.of("/var/run/secrets/hugr/token"))         // or .clientCredentials(...) / .nativeUser(...)
 		.exchange("hugr")                                          // or nothing: users' tokens go as they are
 		.maxSize(16)
 		.build();
@@ -222,6 +275,9 @@ DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcT
   an argument string that ends up in a process list or a configuration, and never kept between sign-ins. Tokens live in
   memory only.
 - The IdP chosen automatically is one the node already trusts, so the choice adds no trust either.
+- A workload token is the narrowest credential a service can hold: its audience is the platform's (a token for another
+  audience is refused there), its lifetime the kubelet's or the cloud's (minutes to an hour), and whoever runs the
+  workload owns its identity; the library never asks for a broader one (a cloud key, a kubeconfig).
 
 ## Testing
 
@@ -235,9 +291,11 @@ DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcT
   act for is refused with the typed error, a transaction under act-as refused by the lease, a prepared statement per
   user, a node session killed (`acl_session_kill`) replaced at the next acquire, the pool's token refreshed (a
   short-lived client token); the pool's principal a native user (`CREATE USER … ROLES (pool)`); users' tokens issued for
-  another audience and exchanged (Keycloak's standard token exchange on the service's client in `dev/keycloak.sh`).
+  another audience and exchanged (Keycloak's standard token exchange on the service's client in `dev/keycloak.sh`); a
+  workload token from a file, replaced on disk while the pool runs and the new one used, directly and as Keycloak's
+  client assertion.
 - **The platform**: hugr-platform's demo checker moves to the Go library (`check_act_as` through the front) once it
-  is released.
+  is released, running in a namespace of its own with a projected token and no secret.
 
 ## Decisions (the owner, 2026-12-20)
 
@@ -250,6 +308,10 @@ DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcT
 5. The user's token: as it is, or exchanged by the library (above) - not left to each service.
 6. Python's pool sits on the ADBC driver of spec 019 and binds a lease with its service option `acl.act_as` ("in ADBC
    we keep it as a service option"): the sign-in and the exchange are written once, in Go.
+7. Deployment: a service's identity is its workload's where it can be (above); a credential is always a source, never
+   a value. The cloud credentials of the nodes' sources are not this spec's, and not tresor's for now.
+8. One documentation for every client (JDBC, DBeaver, the ADBC driver, the pools, signing in, a service next to the
+   platform), embedded in the platform's documentation site as the node's pages are (hugr-platform spec 029).
 
 ## Alternatives considered
 
