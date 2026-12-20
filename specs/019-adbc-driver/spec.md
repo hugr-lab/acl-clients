@@ -65,7 +65,8 @@ the Flight SQL driver's own, unchanged; the options it takes pass through.
 - **For a service pool only** (spec 018): the connection option `acl.act_as` - the user's token for every call the
   connection makes (and its exchange, when the database is given spec 018's exchange options), with the refusals of a
   lease acting for a user (no transaction, no session option). It is how Python's pool binds a lease; an ordinary
-  connection never sets it, and the driver's documentation shows it on the pool's page, not here.
+  connection never sets it, and the driver's documentation shows it on the pool's page, not here. (The owner,
+  2026-12-20: "in ADBC we keep it as a service option" - rather than a second sign-in and exchange in Python.)
 
 ## Enforcement / security
 
