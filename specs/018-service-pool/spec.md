@@ -1,12 +1,19 @@
 # Spec 018: a service's pool - connections that act for their users (Go, Python, Java)
 
 - **Status**: draft
-- **Date**: 2026-12-19
-- **Author**: the owner's ask (a pool like pgx's `pgxpool`, with an "impersonate as" option on what it hands out), Claude
+- **Date**: 2026-12-19 (the sign-in and the decisions: 2026-12-20)
+- **Author**: the owner's ask (a pool like pgx's `pgxpool`, with an "impersonate as" option on what it hands out), Claude.
+  The owner, 2026-12-20, on the draft: the names, affinity on, the asyncio pool and the order accepted; and on signing
+  in - "besides naming the IdP by hand, it can be chosen automatically (if there is one)", "native users must be
+  supported as the pool's owner", "external tokens will come from users, but exchanging the user's token for the
+  user's token for the platform may be needed"; and "impersonation is not ADBC's - there statements run the ordinary
+  way; services and the packages (Python, Go, Java) are where it is needed" (the ordinary driver is spec 019).
 - **Builds on**: duckdb-acl spec 223 (`x-acl-act-as` on a pool's durable Flight session; hugr-node v0.6.6), spec 050
   (a Flight session IS a connection, kept by its cookie), spec 059 (token binding), spec 135 (a session moves between
-  nodes by its state cookie); hugr-platform spec 002 (the front routes by the `acl_node` cookie); tresor spec 061 (a
-  pool's user's secrets). Verified on the platform's demo stand (hugr-platform #98, `check_act_as`).
+  nodes by its state cookie), spec 064 (the door's `discover-auth`), spec 192 (a node's own users, their tickets),
+  spec 206 (the account a password sign-in names); our specs 014 / 015 (a password signed in at the door) and 019 (the
+  ADBC driver); hugr-platform spec 002 (the front routes by the `acl_node` cookie); tresor spec 061 (a pool's user's
+  secrets). Verified on the platform's demo stand (hugr-platform #98, `check_act_as`).
 
 ## Problem
 
@@ -19,10 +26,11 @@ pool's resource group.
 
 That contract is a header on every RPC of a statement, on a durable session, with refusals a client must not trip into
 (transactions, session options, a per-call session). Every service would write the same plumbing: N sessions kept
-open through the front, the pool's own token refreshed, the user's header on each call and off again, a lost session
-replaced. This spec gives that plumbing once, in the three languages services are written in, with the shape Go's
-`pgxpool`, Python's `psycopg_pool` and Java's DataSource pools have taught everyone: **acquire a connection from the
-pool, use it, release it** - with one option on the acquire: **act as** a user.
+open through the front, the pool's own sign-in kept fresh, the user's token made one the nodes accept, the header on
+each call and off again, a lost session replaced. This spec gives that plumbing once, in the three languages services
+are written in, with the shape Go's `pgxpool`, Python's `psycopg_pool` and Java's DataSource pools have taught
+everyone: **acquire a connection from the pool, use it, release it** - with one option on the acquire: **act as** a
+user.
 
 ## The model (all three languages)
 
@@ -43,17 +51,12 @@ pool, use it, release it** - with one option on the acquire: **act as** a user.
 - **What a lease acting for a user refuses itself**, before the node does: a transaction (Begin / autocommit off /
   commit), a session option (`SetSessionOptions`; JDBC's `setCatalog` / `setSchema`, which are a `USE`), the session's
   close. The node refuses the rest - `SET`, `USE`, temp tables in SQL - and its message is passed on as it is.
-- **The user's token** is the caller's: a string, or a source the lease asks before each call (a long lease outlives a
-  short token). The library never verifies it (the node does) and never logs it. It reads two claims, unverified,
-  for the affinity below (`iss`, `sub`) and `exp` to refuse an expired token without a round trip.
-- **The pool's own token** comes from a token source: OAuth client credentials built in (the issuer's token endpoint
-  from its discovery document, the secret read from a file or the environment), or the caller's own source. It is
-  refreshed ahead of its `exp` and put on each session at acquire. Under `acl_session_token_binding='connect'` a stale
-  bearer still runs an open session, but it opens no new one - and a session opens anew whenever the front moves it.
-- **Affinity**: an acquire for a user prefers an idle session that last served that user (`iss` + `sub`). The node
-  keeps a record per (pool session, user) - a token exchange at the IdP and a delegation grant at tresor when it
-  opens, `acl_max_acting_records` (256) per session; spreading one user over every session multiplies both. When no
-  such session is idle, any idle one is taken: affinity never makes an acquire wait.
+- **Signing in** - the pool's own principal, and the user's token made one the nodes accept: below.
+- **Affinity** (on by default): an acquire for a user prefers an idle session that last served that user (`iss` +
+  `sub` of the token the node is sent - after an exchange, the exchanged one's; a native ticket's `sub` under the
+  issuer `local`). The node keeps a record per (pool session, user) - a token exchange at the IdP and a delegation
+  grant at tresor when it opens, `acl_max_acting_records` (256) per session; spreading one user over every session
+  multiplies both. When no such session is idle, any idle one is taken: affinity never makes an acquire wait.
 - **A lost session is replaced, a statement is not re-run.** A session the node no longer knows, a node that is gone
   or draining (`UNAVAILABLE`), a stream cut mid-way: the connection is discarded and the error goes to the caller (it
   knows whether its statement may run twice - pgx's rule). The next acquire opens a fresh session. A session a front
@@ -63,28 +66,82 @@ pool, use it, release it** - with one option on the acquire: **act as** a user.
   call); `MaxConnLifetime` closes a session after its time (with `CloseSession`, duckdb-acl spec 050 / our spec 017)
   so that after a scale-out the pool spreads over the new nodes; `MaxConnIdleTime` closes what is above `MinConns`.
 - **Errors are typed**: the pool may not act for the user (`act_as`: none of the user's roles, an administering role),
-  the user's token refused (expired, unknown issuer or client), the session lost, the node draining; anything else is
-  the node's message, unchanged.
+  the user's token refused (expired, unknown issuer or client), the exchange refused by the IdP, the session lost, the
+  node draining, the IdP not chosen (below); anything else is the node's message, unchanged.
 - **Stats**: sessions open / idle / leased, acquires and their waits, leases per user mode (own / acting), sessions
-  replaced - pgxpool's `Stat()`, each language's way.
+  replaced, exchanges made / served from memory - pgxpool's `Stat()`, each language's way.
 
-## The three libraries
+## Signing in
 
-Each is built on the Flight SQL stack the language already uses here (the examples, the JDBC driver), so a result is
-that stack's own (Arrow record batches in Go and Python, a `ResultSet` in Java) and nothing is re-implemented.
+### The IdP: named, or the node's only one
+
+Every flow that talks to an IdP (the pool's client credentials, the user's token exchange) takes the issuer from
+`issuer` when it is set, and otherwise from the node: the door's `discover-auth` (duckdb-acl spec 064 - unauthenticated,
+also through the front) lists the issuers it trusts with their OIDC endpoints. **Exactly one issuer: it is taken**, its
+token endpoint from that answer. None or several: the pool does not open, with a typed error that names the issuers
+offered (names and URLs - nothing secret is in the answer); the service sets `issuer`. The node is asked once, when
+the pool opens; a refresh uses the endpoint it found. `issuer` takes the door's name for the issuer or its URL, as
+spec 015's `x-acl-issuer` does.
+
+### The pool's own principal
+
+One of three, each refreshed ahead of its `exp` and put on each session at acquire. Under
+`acl_session_token_binding='connect'` a stale bearer still runs an open session but opens no new one - and a session
+opens anew whenever the front moves it, so a pool never lets its bearer go stale.
+
+- **An IdP's service account**: OAuth client credentials at the issuer's token endpoint (`client_id`; the secret read
+  from a file or the environment).
+- **A native user of the node** (duckdb-acl spec 192): the door's Basic handshake with `x-acl-sign-in: native`
+  (spec 206; our spec 015's `account=native`), whose answer is the user's ticket `acl1.<payload>.<mac>` - its `exp`
+  read from the payload, as the JDBC driver's `Tokens.ofBearer` does (`acl_user_ticket_lifetime`, 12 h by default). The
+  pool signs in again before that `exp`. The ticket verifies on every node of a cluster, so through the front too. The
+  right to act for users is the native user's roles' (`ALTER ROLE … SET ACT FOR ROLES`), as for any principal.
+- **The caller's own token source** (a function / an interface), for anything else.
+
+The password and the client secret are read from their file or variable **at each sign-in**, not kept: a rotated
+secret is picked up, and nothing outlives the call that used it. Neither ever goes into a configuration string, an
+argument, a log, an error.
+
+### The user's token
+
+The user's token is the caller's: a string, or a source the lease asks before each call (a long lease outlives a short
+token). The library never verifies it (the node does) and never logs it. It reads `iss`, `sub` and `exp`, unverified,
+for affinity and to refuse an expired token without a round trip. Two ways it reaches the node:
+
+- **As it is** - the node trusts its issuer and client (the policy's `ISSUER` / `CLIENT`, duckdb-acl spec 095): a token
+  the platform's IdP issued for the platform's audience, or an external IdP the policy names.
+- **Exchanged** (`UserTokens: Exchange{…}`): the token the service received - for the service's own audience, as an MCP
+  client sends one - is exchanged at the IdP (RFC 8693: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`,
+  `subject_token` the user's, `audience` the platform's) for the user's token for the platform; the exchanged token is
+  what `ActAs` sends. The exchange runs as the pool's client (client credentials) or, when the pool's principal is a
+  native user, as an exchange client of its own (`client_id` + secret file). The subject token type and any further
+  form parameters are options, so an IdP's own variant fits (Keycloak's standard token exchange is internal to
+  internal; an external IdP's token is its legacy preview feature, or that IdP named in the policy instead).
+  - An exchanged token is kept **in memory only**, keyed by a hash of the user's token, until shortly before the
+    earlier of the two tokens' `exp`; the cache is bounded (least recently used goes). It saves the IdP an exchange
+    per statement of one user's request. Nothing is written anywhere.
+  - A refusal is typed with the IdP's `error` code, never a token.
+
+## The libraries
+
+One implementation of the sign-in and the act-as plumbing, in Go; the ADBC driver (spec 019) is that Go code exported,
+and Python's pool sits on it. Java has its own, inside the JDBC driver, which already signs in at the door.
 
 ### Go: `github.com/hugr-lab/acl-clients/go/aclpool`
 
-Over ADBC's Flight SQL driver (arrow-adbc `driver/flightsql`): each session is an `adbc.Connection` opened with the
-cookie middleware (one jar per connection); headers are the driver's `adbc.flight.sql.rpc.call_header.<name>` options
-- on the connection for the pool's bearer, on each statement for `x-acl-act-as` (a statement's headers ride its
-GetFlightInfo and its DoGet). The token source is `golang.org/x/oauth2`'s.
+One Go module `github.com/hugr-lab/acl-clients/go` (tags `go/vX.Y.Z`): the sign-in (`aclauth`), the ADBC driver
+(spec 019) and `aclpool` over them. Underneath is arrow-adbc's Flight SQL driver (`driver/flightsql`): each session is
+an `adbc.Connection` with the cookie middleware (one jar per connection); headers are the driver's
+`adbc.flight.sql.rpc.call_header.<name>` options - on the connection for the pool's bearer, on each statement for
+`x-acl-act-as` (a statement's headers ride its GetFlightInfo and its DoGet).
 
 ```go
 pool, err := aclpool.New(ctx, aclpool.Config{
-	URI:      "grpc+tls://hugr.example.org:32010",
-	Token:    aclpool.ClientCredentials("https://idp.example.org/realms/hugr", "mcp", aclpool.SecretFile("/run/secrets/mcp")),
-	MaxConns: 16,
+	URI:        "grpc+tls://hugr.example.org:32010",
+	Principal:  aclpool.ClientCredentials("mcp", aclpool.SecretFile("/run/secrets/mcp")), // the IdP: the node's only one
+	// or: aclpool.NativeUser("mcp-pool", aclpool.SecretFile("/run/secrets/mcp-pool"))
+	UserTokens: aclpool.Exchange{Audience: "hugr"}, // or nothing: users' tokens go as they are
+	MaxConns:   16,
 })
 defer pool.Close()
 
@@ -103,23 +160,26 @@ rows, err = pool.Query(ctx, aclpool.ActAs(userToken), "SELECT count(*) FROM sale
 
 ### Python: `hugr-acl` (import `hugr_acl`)
 
-Over ADBC's Flight SQL driver (`adbc_driver_flightsql`, the Go driver underneath: the same options, the same
-behaviour). A lease hands out the DBAPI connection, opened with autocommit ON (ADBC's DBAPI default is off, which
-would open a transaction - refused under the header). An asyncio pool for async servers (an MCP server is one) runs the
-driver's calls on threads; the driver releases the GIL.
+Over the ADBC driver of spec 019, which the wheel carries (one per platform, as `adbc-driver-flightsql`'s wheels carry
+theirs): the sign-in and the exchange are the Go code's, not written again in Python. The pool leases DBAPI
+connections opened with autocommit ON (ADBC's DBAPI default is off, which would open a transaction - refused under the
+header) and binds a lease to its user with the driver's connection option `acl.act_as` (spec 019), cleared at release.
+An asyncio pool for async servers (an MCP server is one) runs the driver's calls on threads; the driver releases the
+GIL.
 
 ```python
-from hugr_acl import Pool, AsyncPool, client_credentials
+from hugr_acl import Pool, AsyncPool, client_credentials, exchange
 
 pool = Pool("grpc+tls://hugr.example.org:32010",
-            token=client_credentials("https://idp.example.org/realms/hugr", "mcp", secret_file="/run/secrets/mcp"),
+            principal=client_credentials("mcp", secret_file="/run/secrets/mcp"),
+            user_tokens=exchange(audience="hugr"),
             max_size=16)
 with pool.connection(act_as=user_token) as conn:
     with conn.cursor() as cur:
         cur.execute("SELECT id, amount FROM sales.orders WHERE region = ?", ("north",))
         table = cur.fetch_arrow_table()
 
-apool = AsyncPool("grpc+tls://hugr.example.org:32010", token=..., max_size=16)
+apool = AsyncPool("grpc+tls://hugr.example.org:32010", principal=..., max_size=16)
 async with apool.connection(act_as=user_token) as conn:
     table = await conn.fetch_arrow("SELECT count(*) FROM sales.orders")
 ```
@@ -130,11 +190,13 @@ Over our JDBC driver, so a lease is a `java.sql.Connection` and everything JDBC 
 it. Arrow's Flight SQL JDBC fixes a connection's headers at connect; the act-as header goes into the call options the
 connection's handler sends on every call (`ArrowFlightSqlClientHandler.options`, reached the way `FlightIngest` /
 `FlightSessionEnd` reach the handler: by reflection, pinned with Arrow's version, failing by name if it moves). The
-driver gains the client-credentials flow for the pool's own token.
+driver already signs a native user in at the door (specs 014 / 015) and asks the door for its issuers
+(`AclSignIns.discover`); it gains the client-credentials flow and the exchange.
 
 ```java
 AclPool pool = AclPool.builder("jdbc:acl://hugr.example.org:32010")
-		.clientCredentials("mcp", Path.of("/run/secrets/mcp"))
+		.clientCredentials("mcp", Path.of("/run/secrets/mcp"))    // or .nativeUser("mcp-pool", Path.of(...))
+		.exchange("hugr")                                          // or nothing: users' tokens go as they are
 		.maxSize(16)
 		.build();
 try (Connection c = pool.getConnection(ActAs.token(userToken));
@@ -148,27 +210,44 @@ DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcT
 
 ## Security
 
-- The user's token goes only into the `x-acl-act-as` header of the lease it was given to; never into a log, an
-  exception's text, a `toString`, a metric label. The affinity key is `iss` + `sub` (claims, not the token).
+- The user's token, and a token exchanged for it, go only into the `x-acl-act-as` header of the lease they were given
+  to (and the exchange's request to the IdP); never into a log, an exception's text, a `toString`, a metric label. The
+  affinity key is `iss` + `sub` (claims, not the token); the exchange cache's key is a hash.
 - Release clears the header before the session goes back; a lease that failed mid-call is discarded rather than
   reused, so a header can never ride a later lease of another user.
 - The pool's principal is the service's: the right to act for users is the policy's (`ALTER ROLE <pool> SET ACT FOR
-  ROLES (…)`), never the library's. The library adds no trust; every decision is the node's.
-- The client-credentials secret is read from a file or the environment, never an argument string that ends up in a
-  process list.
+  ROLES (…)`), never the library's. The library adds no trust; every decision is the node's. An exchange gives the
+  service nothing the IdP's own rule for its client does not.
+- Secrets (a client secret, a native user's password) are read from a file or the environment at each sign-in, never
+  an argument string that ends up in a process list or a configuration, and never kept between sign-ins. Tokens live in
+  memory only.
+- The IdP chosen automatically is one the node already trusts, so the choice adds no trust either.
 
 ## Testing
 
 - **Unit** (each language): a fake Flight SQL server that records headers - the header on GetFlightInfo AND DoGet and
   on a prepared statement's calls, absent on the pool's own lease and after release; the refusals a lease makes
-  itself; affinity; a lost session discarded; the bearer refreshed.
+  itself; affinity; a lost session discarded; the bearer refreshed; the IdP chosen when the door offers one and refused
+  (with the names) when it offers two; a native sign-in renewed before its ticket's `exp`; an exchange made once per
+  user token and again after its `exp`, never written.
 - **e2e** against `dev/node.sh` (a policy with a pool role that may act for two users): two users on one pool session
   read their own slices (row-level security by a claim), the pool's own lease reads nothing, a user the pool may not
   act for is refused with the typed error, a transaction under act-as refused by the lease, a prepared statement per
-  user, the user's catalog in `GetObjects`, a node session killed (`acl_session_kill`) replaced at the next acquire,
-  the pool's token refreshed (a short-lived client token).
+  user, a node session killed (`acl_session_kill`) replaced at the next acquire, the pool's token refreshed (a
+  short-lived client token); the pool's principal a native user (`CREATE USER … ROLES (pool)`); users' tokens issued for
+  another audience and exchanged (Keycloak's standard token exchange on the service's client in `dev/keycloak.sh`).
 - **The platform**: hugr-platform's demo checker moves to the Go library (`check_act_as` through the front) once it
   is released.
+
+## Decisions (the owner, 2026-12-20)
+
+1. Names: the Go module `github.com/hugr-lab/acl-clients/go` with `aclpool` (tags `go/vX.Y.Z`), the Python distribution
+   `hugr-acl` / module `hugr_acl` on PyPI, Java inside `acl-jdbc`.
+2. Affinity on by default.
+3. The asyncio pool in Python's first version.
+4. Order: Go (the platform's MCP service and the demo checker are Go), the ADBC driver (spec 019, which Python's
+   package carries), Python, Java.
+5. The user's token: as it is, or exchanged by the library (above) - not left to each service.
 
 ## Alternatives considered
 
@@ -178,16 +257,10 @@ DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcT
   ride the context; possible later as an adapter over `aclpool`, not instead of it.
 - **Arrow's Flight SQL client in Java, without JDBC**: per-call headers without reflection, but Java services speak
   JDBC; kept as the fallback if Arrow's handler internals stop being reachable.
+- **Python over `adbc-driver-flightsql` with a sign-in of its own**: the discovery, the native sign-in, the client
+  credentials and the exchange written a second time; the ADBC driver of spec 019 has them once.
+- **The Flight SQL driver's own OAuth options** (`adbc.flight.sql.oauth.flow` = `client_credentials` /
+  `token_exchange`): they need the token endpoint by hand and exchange one subject token per database, not one per
+  user per lease; no native sign-in.
 - **The header on every statement by hand** (no library): every service re-learns the session's warm-up, the
   refusals and the token refresh - the reason for this spec.
-
-## Open questions (the owner's)
-
-1. Names: the Go module path `github.com/hugr-lab/acl-clients/go/aclpool` (tags `go/vX.Y.Z`), the Python distribution
-   `hugr-acl` / module `hugr_acl` on PyPI, Java inside `acl-jdbc` rather than an artifact of its own.
-2. Affinity on by default.
-3. The asyncio pool in Python's first version (MCP servers in Python are async).
-4. Order: Go first (the platform's MCP service and the demo checker are Go), then Python, then Java.
-5. Where a user's token comes from is the service's (MCP auth): either the IdP mints it for the nodes' audience (a token
-   exchange, RFC 8693, by the service) or the policy has a client for the service's audience. A helper for the exchange
-   could live here; this spec leaves it to the MCP service's spec.
