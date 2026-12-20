@@ -37,20 +37,27 @@ the Flight SQL driver's own, unchanged; the options it takes pass through.
   | option | meaning |
   | --- | --- |
   | `uri` | `grpc+tls://host:port` - the node or the front |
-  | `acl.flow` | `auto` (default) - `authcode` / `device` / `password` / `client_credentials` / `token` |
+  | `acl.flow` | `auto` (default) - `authcode` / `device` / `password` / `client_credentials` / `workload` / `token` |
   | `acl.issuer`, `acl.client` | the IdP and its client; unset: the door's only issuer (below), and its client for the flow |
   | `acl.account` | for `password`: `auto` / `native` / `idp` (spec 015) |
   | `username` / `password` | ADBC's own keys - for `password` |
   | `acl.secret_file`, `acl.secret_env` | where `client_credentials` reads the client secret |
+  | `acl.workload.source`, `acl.workload.token_file`, `acl.workload.audience` | for `workload`: `file` / `gcp` / `azure` / `aws` (spec 018), the file, the audience asked of a metadata endpoint |
+  | `acl.workload.use` | `bearer` (default: the node trusts the workload's issuer) or `assertion` (client credentials at the IdP with it) |
   | `acl.token` | for `token`: a bearer the caller has (it refreshes nothing) |
   | `acl.ca_file`, `adbc.flight.sql.client_option.tls_skip_verify` | the node's CA; skipping the check, for a dev node |
 
-  `auto` = `token` if one is given, `password` if a user name is, `client_credentials` if a secret is, else `authcode`
-  where a browser can be opened and `device` where none can.
+  `auto` = `token` if one is given, `password` if a user name is, `workload` if a workload source is,
+  `client_credentials` if a secret is, else `authcode` where a browser can be opened and `device` where none can.
+  Every credential is a source (a file, a variable, a metadata endpoint) read again at each sign-in, never a value
+  (spec 018) - except `password`, ADBC's own key, for a person typing it.
 - **The IdP: named, or the node's only one.** With `acl.issuer` unset the driver asks the door's `discover-auth`
   (unauthenticated): one issuer offered - it is taken, with its OIDC endpoints from that answer and, for a person's
   flow, the one client discovery lists for that flow (spec 003). None or several (issuers, or clients for the flow):
   the connection fails, naming what the node offers; `acl.issuer` / `acl.client` choose.
+- **The workload's identity** (spec 018): a JWT from a file (a Kubernetes projected token, a SPIFFE JWT-SVID, a token
+  Vault / OpenBao renders), GCP's metadata server, Azure's managed identity endpoint or AWS STS - the bearer itself, or
+  the client assertion of client credentials at the IdP. A tool running in a cloud signs in with no secret.
 - **The flows**, as the JDBC driver runs them (`Flows`): authorization code + PKCE through a loopback redirect (RFC
   8252), the device grant (RFC 8628 - the code and the URL written to stderr), client credentials, a refresh token
   where the IdP gives one; a password is the door's to judge (the Basic handshake with `x-acl-sign-in`, spec 014 / 015)
@@ -83,7 +90,7 @@ the Flight SQL driver's own, unchanged; the options it takes pass through.
   before `exp` on a long connection; the cookie kept; no secret in any error text.
 - **The C export**: the shared library loaded by the C driver manager by its manifest name; a query through it.
 - **e2e** against `dev/node.sh` + `dev/keycloak.sh`, from Python's `adbc_driver_manager` (the DBAPI) and from Go:
-  client credentials with the IdP chosen automatically, a native user's password (`account=native`), a Keycloak user's
+  client credentials with the IdP chosen automatically, a workload token from a file (directly and as the assertion), a native user's password (`account=native`), a Keycloak user's
   password, the device flow driven by the test, a short-lived token renewed on an open connection; the same through the
   platform's front on the demo stand.
 
