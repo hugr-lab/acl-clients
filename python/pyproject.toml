@@ -22,7 +22,7 @@ Source = "https://github.com/hugr-lab/acl-clients"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hugr_acl = ["py.typed", "libadbc_driver_acl.*", "adbc_driver_acl.dll", "THIRD-PARTY.md", "LICENSE"]
+hugr_acl = ["py.typed", "libadbc_driver_acl.*", "adbc_driver_acl.dll", "THIRD-PARTY.md", "THIRD-PARTY-LICENSES.txt", "LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,6 +1,6 @@
 # Spec 018: a service's pool - connections that act for their users (Go, Python, Java)
 
-- **Status**: implemented (the release's packages and the front's end to end to follow)
+- **Status**: implemented (the front's end to end to follow)
 - **Date**: 2026-12-19 (the sign-in and the decisions: 2026-12-20)
 - **Author**: the owner's ask (a pool like pgx's `pgxpool`, with an "impersonate as" option on what it hands out), Claude.
   The owner, 2026-12-20, on the draft: the names, affinity on, the asyncio pool and the order accepted; and on signing
@@ -260,8 +260,9 @@ async with AsyncPool("grpc+tls://hugr.example.org:32010", principal=..., max_siz
 - A cancelled asyncio task cancels its statement; the session goes back when the statement has ended, however often the
   task is cancelled meanwhile (anyio cancels at every await).
 - `hugr_acl.dbapi.connect` is the ordinary connection of spec 019, signing a person in.
-- The wheel is `py3-none-<platform>`, with the library and its licences. Publishing it (the manylinux tag included) comes
-  with the release of the C library.
+- The wheel is `py3-none-<platform>` (manylinux_2_28, macOS 13, Windows), with the library and its licences. A release
+  attaches the wheels; PyPI follows by trusted publishing once the project there names this repository's workflow
+  (`PYPI_PUBLISH`).
 
 ### Java: `AclPool` in `io.github.hugr-lab:acl-jdbc`
 

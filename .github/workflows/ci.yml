@@ -69,51 +69,9 @@ jobs:
           cd go && go vet -tags e2e ./e2e
 
   adbc-library:
-    name: ADBC library (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {name: linux amd64, os: ubuntu-latest, file: libadbc_driver_acl.so}
-          - {name: linux arm64, os: ubuntu-24.04-arm, file: libadbc_driver_acl.so}
-          - {name: macOS arm64, os: macos-latest, file: libadbc_driver_acl.dylib}
-          - {name: windows amd64, os: windows-latest, file: adbc_driver_acl.dll}
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      GOWORK: "off"
-      CGO_ENABLED: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go/go.mod
-          cache-dependency-path: go/**/go.sum
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Build
-        working-directory: go/libadbc_driver_acl
-        run: go build -tags driverlib -buildmode=c-shared -trimpath -ldflags "-s -w" -o "../dist/${{ matrix.file }}" .
-      - name: A driver manager loads it by name
-        run: |
-          pip install -q adbc-driver-manager pyarrow
-          python dev/adbc_library_check.py "go/dist/${{ matrix.file }}"
-      - name: The Python package (spec 018) carries it
-        run: |
-          python/build_wheel.sh "go/dist/${{ matrix.file }}"
-          pip install -q python/dist/*.whl pytest
-          cp -r python/tests "$RUNNER_TEMP/tests" && cd "$RUNNER_TEMP"
-          python -m pytest -q -rs tests | tee tests.log
-          ! grep -q "carries no driver" tests.log
-      - uses: actions/upload-artifact@v4
-        with:
-          name: adbc-library-${{ matrix.name }}
-          path: |
-            go/dist/${{ matrix.file }}
-            python/dist/*.whl
+    # specs 018, 019: the C library and the Python wheel of each platform - the release's own build
+    name: ADBC library
+    uses: ./.github/workflows/library.yml
 
   dbeaver:
     name: DBeaver plugin

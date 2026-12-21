@@ -5,7 +5,8 @@ Each session is the service's own. A lease of one can **act as a user**: every s
 user's rights, row filters and masks, and audited as that user's. The service's own rights play no part; the pool is
 only the channel.
 
-There is one in Go, Python and Java, and they behave the same.
+There is one in Go, Python and Java, and they behave the same: `github.com/hugr-lab/acl-clients/go/aclpool`, the Python
+package [`hugr-acl`](adbc.md#python), and `AclPool` in the [JDBC driver](jdbc.md)'s jar.
 
 ## What the administrator allows
 

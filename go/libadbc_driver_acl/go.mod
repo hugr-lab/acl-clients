@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/apache/arrow-adbc/go/adbc v1.13.0
 	github.com/apache/arrow-go/v18 v18.8.0
-	github.com/hugr-lab/acl-clients/go v0.0.0
+	github.com/hugr-lab/acl-clients/go v0.2.0
 	github.com/hugr-lab/acl-clients/go/aclaws v0.0.0
 )
 

@@ -7,6 +7,13 @@ It comes as a Python package, as a Go package, and as a C library that any langu
 
 ## Python
 
+`hugr-acl` is a wheel on the [releases](https://github.com/hugr-lab/acl-clients/releases), one for each platform: Linux
+(glibc 2.28 and later) on amd64 and arm64, macOS 13 and later on Apple silicon, Windows on amd64. The driver is inside.
+
+```sh
+pip install ./hugr_acl-<version>-py3-none-<platform>.whl
+```
+
 ```python
 from hugr_acl import dbapi
 
@@ -28,6 +35,10 @@ dbapi.connect(uri, **{"workload.token_file": "/var/run/secrets/hugr/token"})   #
 
 ## Go
 
+```sh
+go get github.com/hugr-lab/acl-clients/go
+```
+
 ```go
 import "github.com/hugr-lab/acl-clients/go/acladbc"
 
@@ -40,16 +51,13 @@ db, err := acladbc.NewDriver(nil).NewDatabase(map[string]string{
 
 ## Other languages
 
-Put the library of your platform (`libadbc_driver_acl.so`, `libadbc_driver_acl.dylib`, `adbc_driver_acl.dll`) and a
-manifest named `acl.toml` where ADBC looks for drivers, for example the folder `ADBC_DRIVER_PATH` names:
+The [releases](https://github.com/hugr-lab/acl-clients/releases) have an archive for each platform,
+`libadbc_driver_acl-<version>-<platform>.tar.gz`, with the library and the licences of what it links in. Put the library (`libadbc_driver_acl.so`, `libadbc_driver_acl.dylib`, `adbc_driver_acl.dll`) on the machine, and a manifest named
+`acl.toml`, with the library's full path, where ADBC looks for drivers, for example the folder `ADBC_DRIVER_PATH` names:
 
 ```toml
 manifest_version = 1
 name = "acl"
-version = "0.1.0"
-
-[ADBC]
-version = "1.1.0"
 
 [Driver]
 entrypoint = "AdbcDriverAclInit"

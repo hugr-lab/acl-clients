@@ -1,6 +1,6 @@
 # Spec 019: an ADBC driver for the platform's nodes
 
-- **Status**: implemented - the release assets and the front on the demo stand to follow
+- **Status**: implemented - the front on the demo stand to follow
 - **Date**: 2026-12-20
 - **Author**: the owner, 2026-12-20, on spec 018: "an ordinary ADBC driver can be made too, so that everything that
   speaks ADBC supports it"; "impersonation is not ADBC's - there statements run the ordinary way". Claude.
@@ -33,6 +33,11 @@ the Flight SQL driver's own, unchanged; the options it takes pass through.
   Go module a service imports does not. Built for linux amd64 /
   arm64, macOS arm64, windows amd64 and attached to the release; the Python wheel of spec 018 (`hugr-acl`) carries it
   and gives `hugr_acl.dbapi.connect(...)`. In Go it is imported as a package, no C involved.
+- **The release**: `library.yml` builds and loads the library for CI and for a release alike - Linux inside
+  manylinux_2_28 (it loads with any glibc from 2.28 on), macOS for 13 and later - and packs it with the licence texts of
+  every Go module it links in (`licenses.sh`; a module without one fails the build). The tag `vX.Y.Z` releases all the
+  clients: `release.yml` sets the Go modules' own tags (`go/vX.Y.Z`, `go/aclaws/vX.Y.Z`) on the same commit, and
+  refuses a final tag that `go/aclaws/go.mod` does not name.
 - **Sessions**: the cookie middleware is on (a node's session is the connection, and the front routes it by
   `acl_node`); a connection opens its session with a call that runs nothing.
 - **Options** (database or connection), next to the Flight SQL driver's own:
