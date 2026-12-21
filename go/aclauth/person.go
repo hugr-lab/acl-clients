@@ -29,13 +29,12 @@ type Prompt struct {
 
 // PersonConfig is a person's sign-in at the identity provider with a public client.
 type PersonConfig struct {
-	IdP      *IdP
-	ClientID string        // empty: the one client the door lists for the flow
-	Client   string        // or that client by the door's name for it
-	Scope    string        // "openid" when empty
-	Port     int           // the loopback redirect's; any free one when 0
-	Timeout  time.Duration // how long the person has; 5 minutes when 0
-	Prompt   Prompt
+	IdP     *IdP
+	Client  string        // by the door's name for it or its client id; empty: the only one the door lists for the flow
+	Scope   string        // "openid" when empty
+	Port    int           // the loopback redirect's; any free one when 0
+	Timeout time.Duration // how long the person has; 5 minutes when 0
+	Prompt  Prompt
 }
 
 var slowDownStep = 5 * time.Second // RFC 8628 §3.5; tests shorten it
@@ -87,9 +86,6 @@ func person(config PersonConfig, flow string, run personFlow) *Renewing {
 }
 
 func chooseClient(config PersonConfig, issuer Issuer, flow string) (string, error) {
-	if config.ClientID != "" {
-		return config.ClientID, nil
-	}
 	var found []DoorClient
 	for _, client := range issuer.Clients {
 		if config.Client != "" && strings.EqualFold(client.Name, config.Client) {
@@ -98,6 +94,9 @@ func chooseClient(config PersonConfig, issuer Issuer, flow string) (string, erro
 		if config.Client == "" && client.ClientID != "" && client.runs(flow) {
 			found = append(found, client)
 		}
+	}
+	if config.Client != "" {
+		return config.Client, nil
 	}
 	if len(found) == 1 {
 		return found[0].ClientID, nil
