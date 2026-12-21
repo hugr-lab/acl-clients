@@ -499,7 +499,7 @@ public final class AclPool implements DataSource, AutoCloseable {
 				if (session == null) {
 					session = idle.pollFirst(); // the least recently used: the others may still be some other user's
 				}
-				asked = session != null && session.heard - suspect < 0;
+				asked = session != null && session.heard - suspect <= 0;
 			} finally {
 				lock.unlock();
 			}

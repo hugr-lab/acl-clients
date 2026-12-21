@@ -374,7 +374,7 @@ class Pool:
                             at, hit = i, True
                             break
                 session = self._idle.pop(at)
-                suspect = session.heard < self._suspect
+                suspect = session.heard <= self._suspect  # the same tick of a coarse clock (Windows): not known
             if not suspect:
                 return session, hit
             try:

@@ -5,6 +5,7 @@ import base64
 import json
 import threading
 import time
+import types
 
 import adbc_driver_manager as adbc
 import pytest
@@ -232,7 +233,11 @@ def test_waiting(node):
     assert node.closed == 1
 
 
-def test_a_lost_session_is_replaced_and_its_siblings_asked(node):
+@pytest.mark.parametrize("one_tick", [False, True])
+def test_a_lost_session_is_replaced_and_its_siblings_asked(node, monkeypatch, one_tick):
+    if one_tick:  # Windows' clock steps by 15 ms: all of it happens at one time
+        now = time.monotonic()
+        monkeypatch.setattr(_pool, "time", types.SimpleNamespace(monotonic=lambda: now, time=time.time))
     with pool(max_size=3) as p:
         a, b = p.acquire(), p.acquire()
         b.release()

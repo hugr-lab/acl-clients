@@ -204,7 +204,7 @@ func (p *Pool) take(ctx context.Context, key userKey) (s *session, hit bool, err
 		}
 		s = p.idle[at]
 		p.idle = append(p.idle[:at], p.idle[at+1:]...)
-		suspect := s.heard.Before(p.suspect)
+		suspect := !s.heard.After(p.suspect) && !p.suspect.IsZero() // the same tick of a coarse clock: not known
 		p.mu.Unlock()
 		if !suspect {
 			return s, hit, nil
