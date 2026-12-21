@@ -83,7 +83,8 @@ the Flight SQL driver's own, unchanged; the options it takes pass through.
 
 - **An error's status**: the node's refusal of a right is ADBC's `UNAUTHORIZED`, of a bearer `UNAUTHENTICATED`; a call
   a connection acting for a user does not make (a transaction, a session option) is `INVALID_STATE`; no sign-in, or no
-  choice of one, fails the connection. The gRPC code stays in the error's vendor code.
+  choice of one, fails the connection. In Go the gRPC code stays in the error's vendor code;
+  over the C library a driver manager keeps the status and the text.
 
 ## Enforcement / security
 
