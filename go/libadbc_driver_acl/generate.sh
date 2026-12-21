@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export GOWORK=off
+go mod download github.com/apache/arrow-adbc/go/adbc github.com/apache/arrow-adbc/go/driver
 T="$(go list -m -f '{{.Dir}}' github.com/apache/arrow-adbc/go/adbc)/pkg/_tmpl"
 H="$(go list -m -f '{{.Dir}}' github.com/apache/arrow-adbc/go/driver)/arrow-adbc/adbc.h"
 mkdir -p arrow-adbc

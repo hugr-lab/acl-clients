@@ -149,7 +149,7 @@ final class AclCallableStatement extends ForwardingCallableStatement<CallableSta
 
 	@Override
 	public Connection getConnection() {
-		return connection;
+		return connection.handedOut();
 	}
 
 	@Override

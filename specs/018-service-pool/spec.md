@@ -1,6 +1,6 @@
 # Spec 018: a service's pool - connections that act for their users (Go, Python, Java)
 
-- **Status**: accepted - Go and Python implemented; Java to follow
+- **Status**: implemented (the release's packages and the front's end to end to follow)
 - **Date**: 2026-12-19 (the sign-in and the decisions: 2026-12-20)
 - **Author**: the owner's ask (a pool like pgx's `pgxpool`, with an "impersonate as" option on what it hands out), Claude.
   The owner, 2026-12-20, on the draft: the names, affinity on, the asyncio pool and the order accepted; and on signing
@@ -274,7 +274,8 @@ driver already signs a native user in at the door (specs 014 / 015) and asks the
 
 ```java
 AclPool pool = AclPool.builder("jdbc:acl://hugr.example.org:32010")
-		.workload(Path.of("/var/run/secrets/hugr/token"))         // or .clientCredentials(...) / .nativeUser(...)
+		.workload(Credential.file(Path.of("/var/run/secrets/hugr/token")))
+		// or .clientCredentials("mcp", secret) / .clientAssertion("mcp", token) / .nativeUser("mcp-pool", password)
 		.exchange("hugr")                                          // or nothing: users' tokens go as they are
 		.maxSize(16)
 		.build();
@@ -283,9 +284,18 @@ try (Connection c = pool.getConnection(ActAs.token(userToken));
 	ps.setString(1, "north");
 	try (ResultSet rs = ps.executeQuery()) { ... }
 }
-DataSource own = pool;                          // javax.sql.DataSource: the pool's own principal
-DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcTemplate and the like
+DataSource own = pool;                                       // javax.sql.DataSource: the pool's own principal
+DataSource asUser = pool.actingFor(ActAs.token(userToken));  // a view per request, for JdbcTemplate and the like
 ```
+
+- Arrow keeps a connection's bearer as one of the call options its handler sends; the pool replaces that option by its
+  own (`PoolBinding`), which puts the current bearer and the user's token on every call, a statement's close included. A
+  pool does not open when Arrow has moved it.
+- `PoolError.of(exception)` says what an error means (the user's token, act-as, the exchange, a lost session, a
+  timeout...), a framework's wrapped exception included; the exception itself stays the driver's.
+- A lease acting for a user refuses a transaction and the session's catalog / schema (`SESSION_STATE`), so Spring's
+  `@Transactional` over `actingFor` is refused; the pool's own lease may, and its session ends with it (a `USE` too).
+- `Credential.from(name, callable)` takes any other source: the jar carries no cloud's SDK.
 
 ## Security
 

@@ -103,6 +103,8 @@ echo "--- Python over the C library"
 python3 "$HERE/clients_e2e_driver.py"
 echo "--- the Python pool"
 ADBC_DRIVER_PATH="$WORK/manifests" PYTHONPATH="$HERE/../python/src" python3 "$HERE/clients_e2e_python.py"
+echo "--- the Java pool"
+(cd "$HERE/../jdbc" && mvn -B -q test -Dtest=AclPoolE2ETest)
 if [ -n "${KEEP:-}" ]; then
 	echo "left running: $ACL_E2E_URI, $KC, $WORK"
 fi

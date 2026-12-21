@@ -60,7 +60,7 @@ final class FlightSessionEnd {
 	 * statement's close is a call under the session's cookie - after the CloseSession it would name a session gone (and
 	 * a node may seat a new one for it).
 	 */
-	private static void closeStatements(ArrowFlightConnection connection) {
+	static void closeStatements(ArrowFlightConnection connection) {
 		Object statements;
 		try {
 			statements = readInHierarchy(connection, "statementMap"); // Avatica's

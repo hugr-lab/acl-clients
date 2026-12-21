@@ -32,6 +32,8 @@ final class AclConnection extends ForwardingConnection implements AclIngest {
 	private final boolean nestedJson;
 	private volatile boolean warmed;
 	private volatile String[] current; // [catalog, schema], read once per USE
+	private volatile Connection handedOut = this; // what a statement calls its connection: a pool's lease (spec 018)
+	private volatile boolean used; // a USE ran: a pool does not hand the session on
 
 	AclConnection(Connection arrow, AclConfig config) throws SQLException {
 		this(arrow, config.mode, config.nested == AclConfig.Nested.JSON);
@@ -73,6 +75,23 @@ final class AclConnection extends ForwardingConnection implements AclIngest {
 		return mode;
 	}
 
+	Connection handedOut() {
+		return handedOut;
+	}
+
+	void handOut(Connection lease) {
+		handedOut = lease;
+	}
+
+	boolean used() {
+		return used;
+	}
+
+	/** The state it is in now is the one its settings ask for (a {@code catalog} of the URL is a USE of its own). */
+	void asOpened() {
+		used = false;
+	}
+
 	String prefix(String sql) {
 		return AclSql.prefix(mode, sql);
 	}
@@ -102,6 +121,7 @@ final class AclConnection extends ForwardingConnection implements AclIngest {
 				warmed = true;
 			}
 			if (use) {
+				used = true;
 				current = null;
 			}
 		}

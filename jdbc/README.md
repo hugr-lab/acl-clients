@@ -133,6 +133,34 @@ updates the rows whose key the stream carries and inserts the rest (a key given 
 own: the node refuses it while the connection has one open. Arrow's JDBC driver keeps its Flight SQL
 client private, so the driver reaches it by reflection, pinned with the Arrow version in `pom.xml`.
 
+## A service's pool
+
+A service that runs statements for its users holds one `AclPool`: sessions of the service's own principal, whose
+connections act for a user. The user's rights decide every statement; the pool is only the channel. The node's policy
+says whom it may act for (`ALTER ROLE <pool> SET ACT FOR ROLES (...)`).
+
+```java
+AclPool pool = AclPool.builder("jdbc:acl://sql.example.com:443")
+    .workload(Credential.file(Path.of("/var/run/secrets/hugr/token")))   // a workload's identity: no secret
+    .maxSize(16)
+    .build();
+
+try (Connection c = pool.getConnection(ActAs.token(userToken));          // the user's rights
+     Statement s = c.createStatement()) { ... }
+try (Connection c = pool.getConnection()) { ... }                        // the pool's own
+DataSource asUser = pool.actingFor(ActAs.token(userToken));              // for a framework
+```
+
+- **Who the pool is**: `workload`, `clientCredentials(id, secret)`, `clientAssertion(id, token)` or
+  `nativeUser(name, password)`. A `Credential` names where a secret is read (`file`, `env`, `gcp`, `azure`, `from`), and
+  it is read again at each sign-in, so a rotated one needs no restart.
+- **`issuer`** is needed only when the node offers several identity providers.
+- **`exchange("<audience>")`** exchanges each user's token at the identity provider when it is not the platform's.
+- **The session is the pool's**: a connection acting for a user refuses a transaction, `setCatalog` and `setSchema`.
+- **`PoolError.of(exception)`** says what an error means: `USER_TOKEN` (the user signs in again), `ACT_AS` (the pool may
+  not act for this user), `SESSION_LOST` / `DRAINING` (the next connection has a new session; whether the statement ran
+  is not known), `TIMEOUT`; null is an ordinary error of the statement.
+
 ## The IdP's client
 
 The browser and device sign-ins run as the client id the door names (`ALTER ISSUER ... CLIENT ID`) or
