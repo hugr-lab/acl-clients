@@ -3,21 +3,76 @@ name: Release
 # A tag v<major>.<minor>.<patch> releases the JDBC driver: the tests run, the version comes from the
 # tag, and the GitHub release gets the single jar DBeaver loads plus its checksum - and the DBeaver
 # plugin's p2 repository (spec 007), zipped, with the driver inside. Maven Central
-# follows in the same run once the repository has its secrets (see jdbc/README.md, "Releasing");
+# follows in a job of its own once the repository has its secrets (see jdbc/README.md, "Releasing");
 # until then that step says it is skipped. The same tag releases the Go modules (their own tags, go/v... and
 # go/aclaws/v...), the ADBC library and the Python wheels (specs 018, 019); the wheels to PyPI.
+#
+# A release that stopped half way is finished by hand from main, for the tag that exists (Actions -> Release -> Run
+# workflow, or `gh workflow run release.yml -f tag=v0.2.0`): the sources are the tag's, what is already out is kept.
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The existing tag whose release to finish (v0.2.0)"
+        required: true
+        type: string
+      central:
+        description: "Also upload the driver to Maven Central (only if it never got there: a version is accepted once)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Version from the tag
+        working-directory: jdbc
+        run: mvn -B -q versions:set -DnewVersion="${TAG#v}" -DgenerateBackupPoms=false
+      - name: Test and package
+        working-directory: jdbc
+        run: mvn -B package
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice::the release $TAG exists: its driver is kept"
+            exit 0
+          fi
+          jar="jdbc/target/acl-jdbc-${TAG#v}-all.jar"
+          sha256sum "$jar" | sed 's|jdbc/target/||' > "$jar.sha256"
+          (cd jdbc/target && sha256sum -c "$(basename "$jar").sha256")
+          gh release create "$TAG" "$jar" "$jar.sha256" --title "acl-jdbc ${TAG}" \
+            --notes "The duckdb-acl JDBC driver, and (\`acl-dbeaver-*.zip\`, added by the next job) the DBeaver plugin with the driver inside: Help → Install New Software → Add → Archive. Without the plugin, add \`$(basename "$jar")\` in DBeaver's Driver Manager (class \`io.github.hugrlab.acl.jdbc.AclDriver\`, URL \`jdbc:acl://{host}:{port}\`) - see the README."
+
+  # its own job, and nothing waits for it: Central may take longer than any job should to publish what it accepted
+  # (v0.2.0: over 30 minutes, and everything after it was skipped)
+  central:
+    name: Maven Central
+    needs: release
+    if: ${{ github.event_name == 'push' || inputs.central }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -28,20 +83,8 @@ jobs:
           server-password: MAVEN_PASSWORD
       - name: Version from the tag
         working-directory: jdbc
-        run: mvn -B -q versions:set -DnewVersion="${GITHUB_REF_NAME#v}" -DgenerateBackupPoms=false
-      - name: Test and package
-        working-directory: jdbc
-        run: mvn -B package
-      - name: GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          jar="jdbc/target/acl-jdbc-${GITHUB_REF_NAME#v}-all.jar"
-          sha256sum "$jar" | sed 's|jdbc/target/||' > "$jar.sha256"
-          (cd jdbc/target && sha256sum -c "$(basename "$jar").sha256")
-          gh release create "$GITHUB_REF_NAME" "$jar" "$jar.sha256" --title "acl-jdbc ${GITHUB_REF_NAME}" \
-            --notes "The duckdb-acl JDBC driver, and (\`acl-dbeaver-*.zip\`, added by the next job) the DBeaver plugin with the driver inside: Help → Install New Software → Add → Archive. Without the plugin, add \`$(basename "$jar")\` in DBeaver's Driver Manager (class \`io.github.hugrlab.acl.jdbc.AclDriver\`, URL \`jdbc:acl://{host}:{port}\`) - see the README."
-      - name: Maven Central
+        run: mvn -B -q versions:set -DnewVersion="${TAG#v}" -DgenerateBackupPoms=false
+      - name: Upload
         env:
           # the organization's: a central.sonatype.com user token of the account that verified io.github.hugr-lab
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
@@ -61,7 +104,8 @@ jobs:
     needs: release
     uses: ./.github/workflows/library.yml
     with:
-      version: ${{ github.ref_name }}
+      version: ${{ inputs.tag || github.ref_name }}
+      ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
   clients:
     name: ADBC library, Python wheels, Go modules
@@ -72,6 +116,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -82,19 +127,27 @@ jobs:
         run: |
           test "$(ls out/*.tar.gz | wc -l)" -eq 4 && test "$(ls out/*.whl | wc -l)" -eq 4
           (cd out && for f in *; do sha256sum "$f" > "$f.sha256"; done && sha256sum -c ./*.sha256)
-          gh release upload "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" out/* --clobber -R "$GITHUB_REPOSITORY"
       - name: The Go modules' tags
         # aclaws requires the core module of the same release: a final tag that disagrees stops here
         run: |
           modules="go"
-          case "$GITHUB_REF_NAME" in
+          case "$TAG" in
             *-*) echo "a pre-release tags the core module only" ;;
-            *) grep -qE "github.com/hugr-lab/acl-clients/go $GITHUB_REF_NAME$" go/aclaws/go.mod \
-                 || { echo "go/aclaws/go.mod does not require go $GITHUB_REF_NAME"; exit 1; }
+            *) grep -qE "github.com/hugr-lab/acl-clients/go $TAG$" go/aclaws/go.mod \
+                 || { echo "go/aclaws/go.mod does not require go $TAG"; exit 1; }
                modules="go go/aclaws" ;;
           esac
+          sha=$(git rev-parse HEAD)
           for module in $modules; do
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$module/$GITHUB_REF_NAME" -f sha="$GITHUB_SHA" --silent
+            tag="$module/$TAG"
+            there=$(git ls-remote origin "refs/tags/$tag" | cut -f1)
+            if [ -n "$there" ]; then
+              [ "$there" = "$sha" ] || { echo "$tag exists on another commit: $there"; exit 1; }
+              echo "$tag is there"
+              continue
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" --silent
           done
 
   # hugr-acl on PyPI, by the organization's token (hugr-client's too): the first upload creates the project, which only an
@@ -115,13 +168,14 @@ jobs:
           skip-existing: true
 
   # spec 007: the DBeaver plugin - its own job (Java 21, no Maven Central settings to overwrite), after the release
-  # exists; a failure here leaves the driver's release and Central as they are
+  # exists; a failure here leaves the driver's release as it is
   dbeaver:
     needs: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -135,7 +189,7 @@ jobs:
         # an OSGi qualifier sorts above none, so a final release carries one above every rc's ('v' > 'rc'):
         # p2 offers 0.2.0 as the update of 0.2.0-rc1
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="${TAG#v}"
           case "$v" in
             *-*) osgi="${v%%-*}.${v#*-}" ;;
             *) osgi="$v.v$(date -u +%Y%m%d%H%M)" ;;
@@ -163,31 +217,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          zip="dbeaver/io.github.hugrlab.acl.dbeaver.site/target/acl-dbeaver-${GITHUB_REF_NAME#v}.zip"
+          zip="dbeaver/io.github.hugrlab.acl.dbeaver.site/target/acl-dbeaver-${TAG#v}.zip"
           mv dbeaver/io.github.hugrlab.acl.dbeaver.site/target/io.github.hugrlab.acl.dbeaver.site-*.zip "$zip"
           # the digest file names the zip without its folder - `sha256sum -c` is run on it as the docs say (a greedy
           # `sed 's|.*/||'` took the digest off with the folder: v0.1.1 / v0.1.2 shipped a file of the name alone)
           (cd "$(dirname "$zip")" && sha256sum "$(basename "$zip")" > "$(basename "$zip").sha256" &&
             sha256sum -c "$(basename "$zip").sha256")
-          gh release upload "$GITHUB_REF_NAME" "$zip" "$zip.sha256" -R "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "$zip" "$zip.sha256" --clobber -R "$GITHUB_REPOSITORY"
       # spec 012: a final release (no `-` in the tag) is the update site DBeaver installs from and updates against -
       # https://hugr-lab.github.io/acl-clients/dbeaver/ (Help -> Install New Software); an rc stays a zip on its release
       - name: The update site's pages
-        if: ${{ !contains(github.ref_name, '-') }}
+        if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
         run: |
           mkdir -p site/dbeaver
           cp -R dbeaver/io.github.hugrlab.acl.dbeaver.site/target/repository/. site/dbeaver/
-          sed "s|@VERSION@|${GITHUB_REF_NAME#v}|g" dbeaver/update-site.html > site/index.html
+          sed "s|@VERSION@|${TAG#v}|g" dbeaver/update-site.html > site/index.html
           cp site/index.html site/dbeaver/index.html
       - uses: actions/upload-pages-artifact@v3
-        if: ${{ !contains(github.ref_name, '-') }}
+        if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
         with:
           path: site
 
   # spec 012: the update site on GitHub Pages - the repository's Pages source is "GitHub Actions"
   pages:
     needs: dbeaver
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
     runs-on: ubuntu-latest
     permissions:
       pages: write

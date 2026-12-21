@@ -8,6 +8,10 @@ on:
       version:
         type: string
         default: ""
+      ref:
+        description: "What to build: a release's tag; empty is the run's own commit"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -32,6 +36,8 @@ jobs:
       WHEEL_PLATFORM: ${{ matrix.wheel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
