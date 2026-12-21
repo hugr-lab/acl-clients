@@ -19,6 +19,10 @@ with PKCE) and **a device code**. It also keeps and refreshes tokens, so nobody 
 | | what | auth |
 | --- | --- | --- |
 | [`jdbc/`](jdbc/) | the duckdb-acl JDBC driver, `jdbc:acl://host:port` | browser, device code, password, token |
+| [`go/acladbc`](go/) | an ADBC driver that signs in - a Go package and a C library for every ADBC language | the same, and a service account, a workload's identity |
+| [`go/aclpool`](go/) | a service's connection pool that runs statements as its users (Go) | a workload's identity, a service account, a node's user |
+| [`python/`](python/) | `hugr-acl`: the same for Python - DB-API connections that sign in, `Pool` and `AsyncPool` | the same |
+| [`jdbc/` `AclPool`](docs/pools.md) | the same pool for Java, a `javax.sql.DataSource` | the same |
 | [`examples/go`](examples/go/) | ADBC Flight SQL driver (Go) | token or password |
 | [`examples/python`](examples/python/connect.py) | ADBC Flight SQL driver (Python) | token or password |
 | [`examples/dotnet`](examples/dotnet/) | Apache.Arrow.Flight.Sql | token or password |

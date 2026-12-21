@@ -155,7 +155,7 @@ final class AclPreparedStatement extends ForwardingPreparedStatement<PreparedSta
 
 	@Override
 	public Connection getConnection() {
-		return connection;
+		return connection.handedOut();
 	}
 
 	@Override

@@ -1,0 +1,69 @@
+name: ADBC library
+
+# The ADBC driver as a C library (spec 019) and the Python wheel that carries it (spec 018), for each platform: built and
+# loaded here for CI and for a release alike. A release gives the version; the artifacts are library-<platform>.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-amd64, os: ubuntu-latest, file: libadbc_driver_acl.so, wheel: manylinux_2_28_x86_64}
+          - {name: linux-arm64, os: ubuntu-24.04-arm, file: libadbc_driver_acl.so, wheel: manylinux_2_28_aarch64}
+          - {name: macos-arm64, os: macos-latest, file: libadbc_driver_acl.dylib, wheel: macosx_13_0_arm64}
+          - {name: windows-amd64, os: windows-latest, file: adbc_driver_acl.dll, wheel: win_amd64}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+      WHEEL_PLATFORM: ${{ matrix.wheel }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/**/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        env:
+          LINUX_BASELINE: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: go/libadbc_driver_acl/build.sh go/dist
+      - name: A driver manager loads it by name
+        run: |
+          pip install -q adbc-driver-manager pyarrow
+          python dev/adbc_library_check.py "go/dist/${{ matrix.file }}"
+      - name: The Python package carries it
+        run: |
+          if [ -n "$VERSION" ]; then
+            sed "s/^version = .*/version = \"$VERSION\"/" python/pyproject.toml > pyproject.new && mv pyproject.new python/pyproject.toml
+          fi
+          python/build_wheel.sh "go/dist/${{ matrix.file }}"
+          pip install -q python/dist/*.whl pytest
+          cp -r python/tests "$RUNNER_TEMP/tests" && cd "$RUNNER_TEMP"
+          python -m pytest -q -rs tests | tee tests.log
+          ! grep -q "carries no driver" tests.log
+      - name: The archive
+        run: |
+          mkdir -p out && cp LICENSE go/libadbc_driver_acl/THIRD-PARTY.md go/dist/
+          tar -czf "out/libadbc_driver_acl-${VERSION:-dev}-${{ matrix.name }}.tar.gz" -C go/dist \
+            "${{ matrix.file }}" LICENSE THIRD-PARTY.md THIRD-PARTY-LICENSES.txt
+          cp python/dist/*.whl out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: library-${{ matrix.name }}
+          path: out/*

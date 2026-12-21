@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hugr-acl"
+version = "0.1.0"
+description = "Connections and pools for duckdb-acl nodes and the hugr platform: an ADBC driver that signs in, and a service's pool that runs statements as its users"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "hugr lab" }]
+dependencies = ["adbc-driver-manager>=1.12", "pyarrow>=17"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Source = "https://github.com/hugr-lab/acl-clients"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hugr_acl = ["py.typed", "libadbc_driver_acl.*", "adbc_driver_acl.dll", "THIRD-PARTY.md", "THIRD-PARTY-LICENSES.txt", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

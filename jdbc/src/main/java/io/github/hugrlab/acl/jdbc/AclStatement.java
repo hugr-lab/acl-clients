@@ -140,7 +140,7 @@ final class AclStatement extends ForwardingStatement<Statement> {
 
 	@Override
 	public Connection getConnection() {
-		return connection;
+		return connection.handedOut();
 	}
 
 	@Override

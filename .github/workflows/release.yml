@@ -4,7 +4,8 @@ name: Release
 # tag, and the GitHub release gets the single jar DBeaver loads plus its checksum - and the DBeaver
 # plugin's p2 repository (spec 007), zipped, with the driver inside. Maven Central
 # follows in the same run once the repository has its secrets (see jdbc/README.md, "Releasing");
-# until then that step says it is skipped.
+# until then that step says it is skipped. The same tag releases the Go modules (their own tags, go/v... and
+# go/aclaws/v...), the ADBC library and the Python wheels (specs 018, 019); the wheels to PyPI.
 on:
   push:
     tags: ["v*.*.*"]
@@ -55,6 +56,63 @@ jobs:
           fi
           echo "$GPG_KEY" | gpg --batch --import
           mvn -B -P central -DskipTests deploy
+
+  library:
+    needs: release
+    uses: ./.github/workflows/library.yml
+    with:
+      version: ${{ github.ref_name }}
+
+  clients:
+    name: ADBC library, Python wheels, Go modules
+    needs: library
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: library-*
+          merge-multiple: true
+          path: out
+      - name: Onto the release
+        run: |
+          test "$(ls out/*.tar.gz | wc -l)" -eq 4 && test "$(ls out/*.whl | wc -l)" -eq 4
+          (cd out && for f in *; do sha256sum "$f" > "$f.sha256"; done && sha256sum -c ./*.sha256)
+          gh release upload "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY"
+      - name: The Go modules' tags
+        # aclaws requires the core module of the same release: a final tag that disagrees stops here
+        run: |
+          modules="go"
+          case "$GITHUB_REF_NAME" in
+            *-*) echo "a pre-release tags the core module only" ;;
+            *) grep -qE "github.com/hugr-lab/acl-clients/go $GITHUB_REF_NAME$" go/aclaws/go.mod \
+                 || { echo "go/aclaws/go.mod does not require go $GITHUB_REF_NAME"; exit 1; }
+               modules="go go/aclaws" ;;
+          esac
+          for module in $modules; do
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$module/$GITHUB_REF_NAME" -f sha="$GITHUB_SHA" --silent
+          done
+
+  # hugr-acl on PyPI, by the organization's token (hugr-client's too): the first upload creates the project, which only an
+  # account's token may, not one of another project
+  pypi:
+    needs: clients
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: library-*
+          merge-multiple: true
+          path: out
+      - run: mkdir dist && mv out/*.whl dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
 
   # spec 007: the DBeaver plugin - its own job (Java 21, no Maven Central settings to overwrite), after the release
   # exists; a failure here leaves the driver's release and Central as they are

@@ -32,6 +32,7 @@ final class AclConnection extends ForwardingConnection implements AclIngest {
 	private final boolean nestedJson;
 	private volatile boolean warmed;
 	private volatile String[] current; // [catalog, schema], read once per USE
+	private Connection handedOut = this; // what a statement calls its connection: a pool's lease (spec 018)
 
 	AclConnection(Connection arrow, AclConfig config) throws SQLException {
 		this(arrow, config.mode, config.nested == AclConfig.Nested.JSON);
@@ -71,6 +72,21 @@ final class AclConnection extends ForwardingConnection implements AclIngest {
 
 	AclConfig.Mode mode() {
 		return mode;
+	}
+
+	Connection handedOut() {
+		return handedOut;
+	}
+
+	/** This session for one lease of a pool, over Arrow's connection behind the lease's gate. */
+	AclConnection leased(Connection gated) {
+		AclConnection out = new AclConnection(gated, mode, nestedJson);
+		out.warmed = true; // the pool's first call earned the cookie
+		return out;
+	}
+
+	void handOut(Connection lease) {
+		handedOut = lease;
 	}
 
 	String prefix(String sql) {

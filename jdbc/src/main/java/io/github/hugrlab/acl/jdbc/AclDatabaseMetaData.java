@@ -42,7 +42,7 @@ final class AclDatabaseMetaData extends ForwardingDatabaseMetaData {
 
 	@Override
 	public Connection getConnection() {
-		return connection;
+		return connection.handedOut();
 	}
 
 	@Override
