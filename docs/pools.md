@@ -102,7 +102,12 @@ platform already.
 
 A lease that acts for a user runs statements and nothing else: no transaction, no `USE`, no temporary table, no session
 option. A request's next statement may run on another session, so nothing should depend on one. The pool's own lease may
-change its session; such a session is not handed to anyone else.
+change its session; such a session is not handed to anyone else. That is any statement of its own but a query, a write
+or a `COPY`: a `BEGIN`, a `SET`, a `CREATE`.
+
+Give a lease back when its work is done. To stop a statement that runs, in Go cancel its context: `Release` cancels
+nothing, and the session stays taken until the call has ended. In Python and Java, giving back a lease whose statement
+still runs in another thread cancels that statement, and the session ends with it.
 
 A user is given the session that served them last when it is idle. It spares the node work and changes no result.
 

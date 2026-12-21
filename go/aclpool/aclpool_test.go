@@ -334,16 +334,17 @@ func TestErrorsAreTyped(t *testing.T) {
 	})
 	ann := jwt("ann")
 	for text, kind := range map[string]error{
-		"acl: act_as: the user's token is refused":   ErrUserToken,
-		"acl: act_as: none of the roles is the pool": ErrActAs,
-		"acl: no select on sales.orders":             nil,
+		"acl: act_as: the user's token is refused":                                            ErrUserToken,
+		"acl: act_as: none of the roles is the pool":                                          ErrActAs,
+		"acl: no select on sales.orders":                                                      nil,
+		"acl: Binder Error: acl: act_as - a statement run for a user is one statement: BEGIN": ErrSessionState,
 	} {
 		answer.Store(text)
 		_, err := p.Query(t.Context(), ActAs(ann), "SELECT who")
 		if err == nil || !strings.Contains(err.Error(), text) {
 			t.Errorf("%s: the node's words are lost: %v", text, err)
 		}
-		for _, other := range []error{ErrUserToken, ErrActAs, ErrSessionLost} {
+		for _, other := range []error{ErrUserToken, ErrActAs, ErrSessionLost, ErrSessionState} {
 			if errors.Is(err, other) != (other == kind) {
 				t.Errorf("%s: is %v: %v", text, other, errors.Is(err, other))
 			}
@@ -456,5 +457,102 @@ func TestIdleSessionsAboveMinClose(t *testing.T) {
 	time.Sleep(400 * time.Millisecond)
 	if open, _ := node.Sessions(); open != 1 {
 		t.Errorf("%d sessions open", open)
+	}
+}
+
+// A lease released while its call runs in another goroutine: the call stays its user's, and nobody gets the session
+// before it has ended - which its context does.
+func TestReleaseWhileACallRuns(t *testing.T) {
+	t.Parallel()
+	node := fakenode.Start(t)
+	p := start(t, node, func(c *Config) { c.MaxConns = 1 })
+	ann, bob := jwt("ann"), jwt("bob")
+	reached, hold := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(hold) })
+	var once sync.Once
+	node.Fail(func(c fakenode.Call) error {
+		if len(c.ActAs()) > 0 && c.ActAs()[0] == ann {
+			first := false
+			once.Do(func() { first = true; close(reached) })
+			if first {
+				<-hold
+			}
+		}
+		return nil
+	})
+	conn := lease(t, p, ActAs(ann))
+	running, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	failed := make(chan error, 1)
+	go func() {
+		_, err := conn.Exec(running, "UPDATE t SET a = ?", int64(1)) // a prepare, a bind, an execute
+		failed <- err
+	}()
+	<-reached
+	conn.Release()
+	brief, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer stop()
+	if _, err := p.Acquire(brief, ActAs(bob)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the session was given to another while a call ran on it: %v", err)
+	}
+	cancel()
+	if err := <-failed; err == nil {
+		t.Error("a cancelled call answered")
+	}
+	next := lease(t, p, ActAs(bob))
+	if got := who(t, next); got != bob {
+		t.Errorf("bob's call is %s's", got)
+	}
+	for _, c := range node.Calls() {
+		if c.Method == "DoPut" {
+			t.Errorf("the update went on, as %v", c.ActAs())
+		}
+	}
+	if _, err := conn.Query(t.Context(), "SELECT who"); !errors.Is(err, ErrReleased) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestSessionChangedBySQLEndsWithTheLease(t *testing.T) {
+	t.Parallel()
+	for sql, changes := range map[string]bool{
+		"SELECT 1": false, "  -- why\n/* a; b */ (select 1) ; ": false, "INSERT INTO t VALUES (?)": false, "BEGIN": true,
+		"SET threads = 1": true, "CREATE TEMP TABLE t AS SELECT 1": true, "SELECT 1; BEGIN": true,
+		"/* /* */ SELECT */ BEGIN": true, "selection": true,
+	} {
+		if changesSession(sql) != changes {
+			t.Errorf("%q: changes the session is %v", sql, !changes)
+		}
+	}
+	node := fakenode.Start(t)
+	p := start(t, node, nil)
+	own := lease(t, p)
+	if _, err := own.Exec(t.Context(), "SET threads = 1"); err != nil {
+		t.Fatal(err)
+	}
+	own.Release()
+	_ = who(t, lease(t, p, ActAs(jwt("ann"))))
+	if _, opened := node.Sessions(); opened != 2 {
+		t.Errorf("the session was handed on: %d opened", opened)
+	}
+}
+
+// A token a header cannot carry is refused: dropped, the call would be the pool's own.
+func TestATokenNoHeaderCarries(t *testing.T) {
+	t.Parallel()
+	node := fakenode.Start(t)
+	p := start(t, node, nil)
+	for _, end := range []string{"\n", "\t", " ", "\x7f", "\u00e9"} {
+		token := jwt("ann") + end
+		node.Reset()
+		_, err := p.Query(t.Context(), ActAs(token), "SELECT who")
+		if err == nil || strings.Contains(err.Error(), jwt("ann")) {
+			t.Errorf("%q: %v", end, err)
+		}
+		for _, c := range node.Calls() {
+			if c.Method == "GetFlightInfo" || c.Method == "DoGet" {
+				t.Errorf("%q: a call went out as %q", end, c.ActAs())
+			}
+		}
 	}
 }

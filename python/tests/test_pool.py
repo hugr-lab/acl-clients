@@ -90,8 +90,9 @@ def node(monkeypatch):
     cursor = type("Cursor", (FakeCursor,), {"_note_lost": _pool.Cursor._note_lost, "_renew": _pool.Cursor._renew})
 
     def execute(self, sql, parameters=None):
-        self._renew()
-        return FakeCursor.execute(self, sql, parameters)
+        with self.connection._running(self, sql):
+            self._renew()
+            return FakeCursor.execute(self, sql, parameters)
 
     def close(self):
         FakeCursor.close(self)
@@ -119,7 +120,7 @@ def test_a_lease_is_its_users(node):
             with p.connection(act_as=user) as c:
                 assert c.execute("q").fetchall() == [(user,)]
         with p.connection() as c:
-            assert c.execute("q").fetchall() == [("",)]
+            assert c.execute("SELECT q").fetchall() == [("",)]
         assert [u for _, u, sql in node.ran if sql == "close"] == [jwt("ann"), jwt("bob"), ""]
         assert node.opened == 1
         stat = p.stat()
@@ -175,6 +176,42 @@ def test_a_released_lease_and_a_users_session(node):
             own.set_session_options(**{"adbc.connection.db_schema": "x"})
         with p.connection() as c:
             assert c._conn.number == 2, "a session with changed options was handed on"
+
+
+def test_a_release_while_a_statement_runs(node):
+    with pool(max_size=1) as p:
+        ann = p.acquire(act_as=jwt("ann"))
+        ended = []
+
+        def run():
+            try:
+                ann.execute("slow")
+            except Exception as error:  # noqa: BLE001
+                ended.append(error)
+        thread = threading.Thread(target=run)
+        thread.start()
+        while not node.ran:
+            time.sleep(0.01)
+        ann.release()  # a timeout's, in another thread
+        with p.connection(act_as=jwt("bob")) as bob:
+            assert bob._conn.number == 2, "a session was handed on under a running statement"
+            bob.execute("q")
+        thread.join()
+        assert ended and p.stat().leased == 0
+        assert {user for number, user, _ in node.ran if number == 1} == {jwt("ann")}
+
+
+@pytest.mark.parametrize("sql, changes", [
+    ("SELECT 1", False), ("  -- why\n/* a; b */ (select 1) ; ", False), ("INSERT INTO t VALUES (?)", False),
+    ("BEGIN", True), ("SET threads = 1", True), ("CREATE TEMP TABLE t AS SELECT 1", True), ("USE x", True),
+    ("SELECT 1; BEGIN", True), ("/* /* */ SELECT */ BEGIN", True), ("selection", True),
+])
+def test_a_session_changed_by_sql_ends_with_the_lease(node, sql, changes):
+    with pool() as p:
+        with p.connection() as own:
+            own.execute(sql)
+        with p.connection(act_as=jwt("ann")) as c:
+            assert (c._conn.number == 2) == changes
 
 
 def test_waiting(node):

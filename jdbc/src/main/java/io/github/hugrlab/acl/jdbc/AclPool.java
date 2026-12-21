@@ -381,7 +381,6 @@ public final class AclPool implements DataSource, AutoCloseable {
 				throw new SQLException("duckdb-acl: the node did not open a session: " + e.getMessage(), "08001", e);
 			}
 			AclConnection opening = new AclConnection(connection, config);
-			opening.asOpened();
 			Session session = new Session(opening, binding);
 			lock.lock();
 			try {
@@ -450,7 +449,7 @@ public final class AclPool implements DataSource, AutoCloseable {
 			throw e;
 		}
 		session.user = key;
-		session.binding.actAs(token);
+		session.binding.begin(token);
 		lock.lock();
 		try {
 			acquires++;
@@ -465,7 +464,7 @@ public final class AclPool implements DataSource, AutoCloseable {
 		} finally {
 			lock.unlock();
 		}
-		return new PoolLease(this, session, user != null);
+		return PoolLease.of(this, session, user != null);
 	}
 
 	private void free() {
@@ -510,20 +509,32 @@ public final class AclPool implements DataSource, AutoCloseable {
 			if (!asked || session.answers(TimeUnit.SECONDS.toMillis(10))) {
 				return session;
 			}
+			if (Thread.currentThread().isInterrupted()) { // the caller's, and no news of the session
+				lock.lock();
+				try {
+					idle.addFirst(session);
+				} finally {
+					lock.unlock();
+				}
+				throw new PoolException(PoolError.TIMEOUT, "interrupted while a session was asked", null);
+			}
 			discard(session, true);
 		}
 	}
 
 	/** A lease's session, back or given up. */
 	void give(Session session, boolean changed) {
-		boolean healthy = !changed;
-		session.connection.handOut(session.connection);
-		try { // under the user's token: a prepared statement is the user's to close
-			FlightSessionEnd.closeStatements(session.connection.unwrap(ArrowFlightConnection.class));
-		} catch (SQLException | RuntimeException e) {
-			healthy = false;
+		if (!changed) { // under the user's token: a prepared statement is the user's to close
+			PoolBinding.closing(TimeUnit.SECONDS.toMillis(5), () -> {
+				try {
+					FlightSessionEnd.closeStatements(session.connection.unwrap(ArrowFlightConnection.class));
+				} catch (SQLException e) {
+					throw new IllegalStateException(e); // Arrow's connection is always under ours
+				}
+			});
 		}
-		session.binding.actAs(null);
+		session.binding.end();
+		boolean healthy = !changed && !session.binding.uncertain();
 		boolean lost = session.binding.lost();
 		long now = System.nanoTime();
 		boolean kept;
@@ -559,11 +570,13 @@ public final class AclPool implements DataSource, AutoCloseable {
 	/** Ends a session on the node; one that is gone is not waited for. */
 	private static void end(Connection connection, boolean gone) {
 		Thread ending = new Thread(() -> {
-			try {
-				connection.close();
-			} catch (SQLException | RuntimeException e) {
-				LOG.log(Level.FINE, "a pooled session's close", e);
-			}
+			PoolBinding.own(TimeUnit.SECONDS.toMillis(10), () -> {
+				try {
+					connection.close();
+				} catch (SQLException | RuntimeException e) {
+					LOG.log(Level.FINE, "a pooled session's close", e);
+				}
+			});
 		}, "acl-pool-close");
 		ending.setDaemon(true);
 		ending.start();
@@ -612,22 +625,20 @@ public final class AclPool implements DataSource, AutoCloseable {
 			lock.unlock();
 		}
 		old.forEach(session -> discard(session, false));
+		List<Thread> asking = new ArrayList<>(); // side by side: one that hangs keeps no other from a lease
 		for (Session session : quiet) {
-			boolean answered = session.answers(TimeUnit.SECONDS.toMillis(10));
-			boolean kept;
-			lock.lock();
+			Thread ask = new Thread(() -> ask(session), "acl-pool-ask");
+			ask.setDaemon(true);
+			ask.start();
+			asking.add(ask);
+		}
+		for (Thread ask : asking) {
 			try {
-				kept = answered && !closed;
-				if (kept) {
-					idle.addFirst(session);
-				}
-			} finally {
-				lock.unlock();
+				ask.join();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt(); // the pool's close
+				return;
 			}
-			if (!kept) {
-				discard(session, !answered);
-			}
-			free();
 		}
 		while (true) {
 			lock.lock();
@@ -648,6 +659,25 @@ public final class AclPool implements DataSource, AutoCloseable {
 				return;
 			}
 		}
+	}
+
+	/** Touches a session taken out of the idle ones, and puts it back when it answers. */
+	private void ask(Session session) {
+		boolean answered = session.answers(TimeUnit.SECONDS.toMillis(10));
+		boolean kept;
+		lock.lock();
+		try {
+			kept = answered && !closed;
+			if (kept) {
+				idle.addFirst(session);
+			}
+		} finally {
+			lock.unlock();
+		}
+		if (!kept) {
+			discard(session, !answered);
+		}
+		free();
 	}
 
 	/** What the pool has and has done. */

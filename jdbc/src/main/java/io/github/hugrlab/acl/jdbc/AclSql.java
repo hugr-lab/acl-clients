@@ -69,6 +69,21 @@ final class AclSql {
 		return false;
 	}
 
+	/** The statements that leave a session as it was; any other may open a transaction, set, attach or make a temp. */
+	private static final java.util.Set<String> STATELESS = java.util.Set.of("SELECT", "FROM", "WITH", "VALUES", "TABLE",
+	    "INSERT", "UPDATE", "DELETE", "MERGE", "COPY", "DESCRIBE", "SUMMARIZE", "SHOW", "EXPLAIN");
+
+	/** Whether the text has a statement that may change its session: by each one's first word, unsure is yes. */
+	static boolean mayChangeSession(String sql) {
+		for (int start : statementStarts(sql)) {
+			int at = sql.charAt(start) == '(' ? skipSpace(sql, start + 1) : start;
+			if (at < 0 || STATELESS.stream().noneMatch(word -> startsWithWord(sql, at, word))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * Where each statement's first token is: after the start and after each {@code ;} outside quotes and
 	 * comments. A statement that is only whitespace and comments is none; text after an unterminated

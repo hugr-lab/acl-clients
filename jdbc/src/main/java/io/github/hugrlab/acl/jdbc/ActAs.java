@@ -26,6 +26,13 @@ public final class ActAs {
 		if (value == null || value.isBlank()) {
 			throw new PoolException(PoolError.USER_TOKEN, "the user's token is empty", null);
 		}
+		if (!PoolTokens.isSendable(value)) {
+			throw new PoolException(PoolError.USER_TOKEN, "the user's token has a character no token has", null);
+		}
+		long end = Tokens.ofBearer(value).expiresAt();
+		if (end > 0 && Flows.now() >= end) {
+			throw new PoolException(PoolError.USER_TOKEN, "the user's token has expired", null);
+		}
 		return value;
 	}
 

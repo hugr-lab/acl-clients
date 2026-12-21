@@ -61,6 +61,9 @@ func classify(err, credential error) error {
 		return &kindError{err, []error{ErrDraining, ErrSessionLost}}
 	case code == codes.Unavailable, strings.Contains(e.Msg, "no longer usable - reconnect"):
 		return &kindError{err, []error{ErrSessionLost}}
+	case strings.Contains(e.Msg, "acl: act_as - ") &&
+		(strings.Contains(e.Msg, "statement run for a user") || strings.Contains(e.Msg, "pool session")):
+		return &kindError{err, []error{ErrSessionState}} // a transaction, SET, USE under a user
 	case code == codes.PermissionDenied && strings.Contains(e.Msg, "act_as: the user's token is refused"):
 		return &kindError{err, []error{ErrUserToken}}
 	case code == codes.PermissionDenied && strings.Contains(e.Msg, "acl: act_as"):

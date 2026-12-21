@@ -3,6 +3,7 @@ package aclpool
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sync"
 	"time"
 
@@ -64,7 +65,8 @@ type Conn struct {
 	mu       sync.Mutex
 	released bool
 	lost     bool
-	changed  bool                // the session's options: it is not handed on
+	changed  bool // the session's state: it is not handed on
+	running  int
 	open     map[closer]struct{} // readers and statements the lease still holds
 }
 
@@ -100,7 +102,45 @@ func (c *Conn) drop(x closer) {
 	delete(c.open, x)
 }
 
-// Release ends what the lease left open, takes the user off the session and gives it back. Twice is once.
+// begin counts a call in. One that still runs when the lease is released keeps its user, and gives the session back once
+// it has ended: its context is what ends it sooner.
+func (c *Conn) begin() (func(), error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.released {
+		return nil, fmt.Errorf("aclpool: %w", ErrReleased)
+	}
+	c.running++
+	return func() {
+		c.mu.Lock()
+		c.running--
+		last := c.released && c.running == 0
+		c.mu.Unlock()
+		if last {
+			c.giveBack()
+		}
+	}, nil
+}
+
+// runs notes a text the pool's own lease runs: one that may change the session ends it with the lease.
+func (c *Conn) runs(sql string) {
+	if c.user == nil && changesSession(sql) {
+		c.mu.Lock()
+		c.changed = true
+		c.mu.Unlock()
+	}
+}
+
+// stateless is a text of one statement that leaves the session as it was. Any other may open a transaction, set, attach
+// or make a temp: unsure is yes, and costs a new session.
+var stateless = regexp.MustCompile(`(?i)^(?:\s|\(|--[^\r\n]*[\r\n]|/\*(?:[^*/]|\*+[^*/]|/+[^*/])*\*+/)*` +
+	`(?:SELECT|FROM|WITH|VALUES|TABLE|INSERT|UPDATE|DELETE|MERGE|COPY|DESCRIBE|SUMMARIZE|SHOW|EXPLAIN)\b[^;]*[;\s]*$`)
+
+func changesSession(sql string) bool { return !stateless.MatchString(sql) }
+
+// Release ends what the lease left open, takes the user off the session and gives it back. Twice is once. It
+// cancels nothing: while a call runs in another goroutine the session stays taken, until that call ends or its context
+// does.
 func (c *Conn) Release() {
 	c.mu.Lock()
 	if c.released {
@@ -108,6 +148,15 @@ func (c *Conn) Release() {
 		return
 	}
 	c.released = true
+	running := c.running > 0
+	c.mu.Unlock()
+	if !running {
+		c.giveBack()
+	}
+}
+
+func (c *Conn) giveBack() {
+	c.mu.Lock()
 	open := c.open
 	c.open = nil
 	c.mu.Unlock()
@@ -145,6 +194,11 @@ type Statement struct {
 
 // NewStatement makes a statement; its calls carry the lease's user.
 func (c *Conn) NewStatement() (*Statement, error) {
+	done, err := c.begin()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	inner, err := c.session.conn.NewStatement()
 	if err != nil {
 		return nil, c.fail(err)
@@ -169,18 +223,57 @@ func (s *Statement) Close() error {
 	return s.close()
 }
 
-func (s *Statement) Prepare(ctx context.Context) error { return s.conn.fail(s.Statement.Prepare(ctx)) }
+func (s *Statement) SetSqlQuery(sql string) error {
+	s.conn.runs(sql)
+	return s.Statement.SetSqlQuery(sql)
+}
+
+func (s *Statement) SetOption(key, value string) error {
+	if key == adbc.OptionValueIngestTemporary && value == adbc.OptionValueEnabled {
+		s.conn.runs("CREATE TEMP TABLE")
+	}
+	return s.Statement.SetOption(key, value)
+}
+
+func (s *Statement) Prepare(ctx context.Context) error {
+	done, err := s.conn.begin()
+	if err != nil {
+		return err
+	}
+	defer done()
+	return s.conn.fail(s.Statement.Prepare(ctx))
+}
 
 func (s *Statement) ExecuteQuery(ctx context.Context) (array.RecordReader, int64, error) {
 	return s.query(ctx, nil)
 }
 
 func (s *Statement) ExecuteUpdate(ctx context.Context) (int64, error) {
+	done, err := s.conn.begin()
+	if err != nil {
+		return -1, err
+	}
+	defer done()
 	n, err := s.Statement.ExecuteUpdate(ctx)
 	return n, s.conn.fail(err)
 }
 
+func (s *Statement) ExecutePartitions(ctx context.Context) (*arrow.Schema, adbc.Partitions, int64, error) {
+	done, err := s.conn.begin()
+	if err != nil {
+		return nil, adbc.Partitions{}, -1, err
+	}
+	defer done()
+	schema, partitions, n, err := s.Statement.ExecutePartitions(ctx)
+	return schema, partitions, n, s.conn.fail(err)
+}
+
 func (s *Statement) query(ctx context.Context, after func()) (array.RecordReader, int64, error) {
+	done, err := s.conn.begin()
+	if err != nil {
+		return nil, -1, err
+	}
+	defer done()
 	ctx, cancel := context.WithCancel(ctx)
 	inner, n, err := s.Statement.ExecuteQuery(ctx)
 	if err != nil {
@@ -296,8 +389,9 @@ func (c *Conn) statement(ctx context.Context, sql string, args []any) (*Statemen
 		return fail(err)
 	}
 	defer record.Release()
-	if err := stmt.Statement.Prepare(ctx); err != nil {
-		return fail(err)
+	if err := stmt.Prepare(ctx); err != nil {
+		_ = stmt.Close()
+		return nil, err
 	}
 	if err := stmt.Bind(ctx, record); err != nil {
 		return fail(err)
@@ -311,6 +405,11 @@ func (c *Conn) SetSessionOption(key, value string) error {
 	if c.user != nil {
 		return fmt.Errorf("aclpool: %w: %s", ErrSessionState, key)
 	}
+	done, err := c.begin()
+	if err != nil {
+		return err
+	}
+	defer done()
 	c.mu.Lock()
 	c.changed = true
 	c.mu.Unlock()

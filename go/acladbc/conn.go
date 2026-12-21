@@ -42,14 +42,17 @@ type binding struct {
 }
 
 func (b *binding) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
+	b.mu.Lock()
+	user := b.user // before a renewal that may take its time: the call is this user's
+	b.mu.Unlock()
 	bearer, err := b.principal.Token(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if !sendable(bearer) {
+		return nil, errors.New("the connection's token is empty or has a character no token has")
+	}
 	headers := map[string]string{"authorization": "Bearer " + bearer}
-	b.mu.Lock()
-	user := b.user
-	b.mu.Unlock()
 	if user == nil {
 		return headers, nil
 	}
@@ -65,8 +68,16 @@ func (b *binding) GetRequestMetadata(ctx context.Context, _ ...string) (map[stri
 	if token == "" {
 		return nil, errors.New("the user's token is empty") // never the pool's own rights instead of the user's
 	}
+	if !sendable(token) {
+		return nil, errors.New("the user's token has a character no token has")
+	}
 	headers["x-acl-act-as"] = token
 	return headers, nil
+}
+
+// sendable tells a token a header can carry: printable ASCII with no space.
+func sendable(token string) bool {
+	return token != "" && strings.IndexFunc(token, func(r rune) bool { return r <= 0x20 || r >= 0x7f }) < 0
 }
 
 func (b *binding) RequireTransportSecurity() bool { return b.secure }

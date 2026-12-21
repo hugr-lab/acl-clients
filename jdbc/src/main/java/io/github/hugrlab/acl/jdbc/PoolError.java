@@ -29,6 +29,8 @@ public enum PoolError {
 	/** The pool is closed. */
 	CLOSED("08003");
 
+	static final String LEASE_CLOSED = "the lease was closed";
+
 	final String sqlState;
 
 	PoolError(String sqlState) {
@@ -63,6 +65,14 @@ public enum PoolError {
 		}
 		if (message.contains("no longer usable - reconnect")) {
 			return SESSION_LOST;
+		}
+		if (message.contains(LEASE_CLOSED)) {
+			return CLOSED;
+		}
+		// the node's "acl: act_as - ..." of a statement that is a session's: a transaction, SET, USE
+		if (message.contains("acl: act_as - ")
+		    && (message.contains("statement run for a user") || message.contains("pool session"))) {
+			return SESSION_STATE;
 		}
 		if (code == FlightStatusCode.UNAUTHORIZED) {
 			if (message.contains("act_as: the user's token is refused")) {

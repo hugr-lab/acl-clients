@@ -23,19 +23,27 @@ final class PoolLease extends ForwardingConnection implements AclIngest {
 	private final AclPool.Session session;
 	private final boolean acting;
 	private final AtomicBoolean released = new AtomicBoolean();
+	private final PoolGate gate;
 	private volatile boolean changed;
 
-	PoolLease(AclPool pool, AclPool.Session session, boolean acting) {
-		super(session.connection);
+	private PoolLease(AclPool pool, AclPool.Session session, boolean acting, PoolGate gate, AclConnection connection) {
+		super(connection);
 		this.pool = pool;
 		this.session = session;
 		this.acting = acting;
-		session.connection.handOut(this);
+		this.gate = gate;
+		connection.handOut(this);
+	}
+
+	static PoolLease of(AclPool pool, AclPool.Session session, boolean acting) {
+		PoolGate gate = new PoolGate(() -> pool.give(session, true));
+		return new PoolLease(pool, session, acting, gate,
+		    session.connection.leased(gate.guard(Connection.class, session.connection.arrow())));
 	}
 
 	private void open() throws SQLException {
 		if (released.get()) {
-			throw new PoolException(PoolError.CLOSED, "the lease was closed", null);
+			throw new PoolException(PoolError.CLOSED, PoolError.LEASE_CLOSED, null);
 		}
 	}
 
@@ -48,17 +56,26 @@ final class PoolLease extends ForwardingConnection implements AclIngest {
 		changed = true;
 	}
 
+	/** Gives the session back - one that still runs a call, or was changed, ends instead; the call is cancelled. */
 	@Override
 	public void close() {
-		if (released.compareAndSet(false, true)) {
-			pool.give(session, changed || session.connection.used());
-		}
+		end(changed || !acting && gate.changed());
 	}
 
+	/** JDBC's way to break a call that does not end. */
 	@Override
 	public void abort(Executor executor) {
-		if (released.compareAndSet(false, true)) {
-			pool.give(session, true);
+		end(true);
+	}
+
+	private void end(boolean changed) {
+		if (!released.compareAndSet(false, true)) {
+			return;
+		}
+		if (gate.end()) {
+			pool.give(session, changed);
+		} else {
+			session.binding.end(); // the call's thread gives the session up on its way out
 		}
 	}
 
@@ -265,7 +282,7 @@ final class PoolLease extends ForwardingConnection implements AclIngest {
 	public long ingest(String catalog, String schema, String table, InputStream arrowStream, Mode mode)
 	    throws SQLException {
 		open();
-		return session.connection.ingest(catalog, schema, table, arrowStream, mode);
+		return gate.run(() -> session.connection.ingest(catalog, schema, table, arrowStream, mode));
 	}
 
 	/** The lease itself: what is under it is the pool's session. */

@@ -15,6 +15,20 @@ final class PoolTokens {
 	private PoolTokens() {
 	}
 
+	/** Whether a header can carry the token: printable ASCII, and no space. */
+	static boolean isSendable(String token) {
+		return token != null && !token.isEmpty() && token.chars().allMatch(c -> c > 0x20 && c < 0x7f);
+	}
+
+	/** The failure of an attempt others waited for is theirs too: with the provider down they do not try in turn. */
+	private static void share(SQLException failure, long failedAt, long asked) throws SQLException {
+		if (failure != null && failedAt - asked >= 0) {
+			PoolError meaning = PoolError.of(failure);
+			throw meaning != null ? new PoolException(meaning, failure.getMessage(), failure)
+			                      : new SQLException(failure.getMessage(), failure.getSQLState(), failure);
+		}
+	}
+
 	interface Source {
 		String get() throws SQLException;
 	}
@@ -34,6 +48,8 @@ final class PoolTokens {
 		private volatile Tokens current;
 		private volatile long end;
 		private volatile long renewAt;
+		private SQLException failure; // under the turn, as its time
+		private long failedAt;
 
 		Renewing(long keptSeconds, Fetch fetch) {
 			this.keptSeconds = keptSeconds;
@@ -48,6 +64,7 @@ final class PoolTokens {
 				return t.accessToken();
 			}
 			boolean works = t != null && now < end;
+			long asked = System.nanoTime();
 			if (works) {
 				if (!turn.tryLock()) {
 					return t.accessToken();
@@ -60,6 +77,7 @@ final class PoolTokens {
 				if (current != null && now < renewAt) {
 					return current.accessToken();
 				}
+				share(failure, failedAt, asked);
 				Tokens fresh;
 				try {
 					fresh = fetch.fetch();
@@ -68,10 +86,13 @@ final class PoolTokens {
 						renewAt = Math.min(end, now + RETRY_SECONDS);
 						return current.accessToken();
 					}
+					failure = e;
+					failedAt = System.nanoTime();
 					throw e;
 				}
 				long until = fresh.expiresAt() > 0 ? fresh.expiresAt() : now + UNKNOWN_KEPT_SECONDS;
 				long at = renewal(now, until);
+				failure = null;
 				current = fresh;
 				end = until;
 				renewAt = keptSeconds > 0 ? Math.min(at, now + keptSeconds) : at;
@@ -98,6 +119,8 @@ final class PoolTokens {
 		private static final class Kept {
 			Tokens tokens; // guarded by the entry: one exchange of a token at a time
 			long until;
+			SQLException failure;
+			long failedAt;
 		}
 
 		private final PoolIdp idp;
@@ -124,6 +147,7 @@ final class PoolTokens {
 			if (end > 0 && Flows.now() >= end) {
 				throw new PoolException(PoolError.USER_TOKEN, "the user's token has expired", null);
 			}
+			long asked = System.nanoTime();
 			Kept entry;
 			synchronized (entries) {
 				entry = entries.computeIfAbsent(sha256(userToken), k -> new Kept());
@@ -133,11 +157,20 @@ final class PoolTokens {
 				if (entry.tokens != null && now < entry.until) {
 					return entry.tokens.accessToken();
 				}
+				share(entry.failure, entry.failedAt, asked);
 				Map<String, String> form = new LinkedHashMap<>(fixed);
 				form.put("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange");
 				form.put("subject_token", userToken);
-				proof.prove(form);
-				Tokens fresh = idp.grant(form, "the token exchange", PoolError.EXCHANGE);
+				Tokens fresh;
+				try {
+					proof.prove(form);
+					fresh = idp.grant(form, "the token exchange", PoolError.EXCHANGE);
+				} catch (SQLException e) {
+					entry.failure = e;
+					entry.failedAt = System.nanoTime();
+					throw e;
+				}
+				entry.failure = null;
 				long until = fresh.expiresAt() > 0 ? fresh.expiresAt() : now + Renewing.UNKNOWN_KEPT_SECONDS;
 				if (end > 0) {
 					until = Math.min(until, end);

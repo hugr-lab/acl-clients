@@ -90,7 +90,7 @@ public final class Credential {
 		if (blank(value)) {
 			throw new AuthException(name + " holds no credential");
 		}
-		return value;
+		return value.strip();
 	}
 
 	private static String metadata(String url, String header, String value) throws IOException, InterruptedException {

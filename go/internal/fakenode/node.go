@@ -171,16 +171,19 @@ func (n *Node) arrive(ctx context.Context, method string, setHeader func(metadat
 	md, _ := metadata.FromIncomingContext(ctx)
 	call := Call{Method: method[strings.LastIndex(method, "/")+1:], Header: md.Copy()}
 	n.mu.Lock()
-	defer n.mu.Unlock()
 	n.calls = append(n.calls, call)
+	fail := n.fail
+	n.mu.Unlock()
 	if call.Method == "Handshake" {
 		return nil
 	}
-	if n.fail != nil {
-		if err := n.fail(call); err != nil {
+	if fail != nil { // it may hold this call while others go on
+		if err := fail(call); err != nil {
 			return err
 		}
 	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	if call.Bearer() == "" {
 		return status.Error(codes.Unauthenticated, "acl: authentication failed")
 	}

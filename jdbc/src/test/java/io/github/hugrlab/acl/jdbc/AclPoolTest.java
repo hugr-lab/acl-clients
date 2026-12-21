@@ -413,6 +413,228 @@ class AclPoolTest {
 		}
 	}
 
+	/** Holds the calls {@code which} names until the latch opens; what it answers has been reached once. */
+	private java.util.concurrent.CountDownLatch hold(Function<Call, Boolean> which,
+	                                                 java.util.concurrent.CountDownLatch until) {
+		java.util.concurrent.CountDownLatch reached = new java.util.concurrent.CountDownLatch(1);
+		door.refuses = call -> {
+			if (which.apply(call)) {
+				reached.countDown();
+				try {
+					until.await(20, TimeUnit.SECONDS);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}
+			return null;
+		};
+		return reached;
+	}
+
+	private void closedWhileRunning(String at, boolean abort) throws Exception {
+		String ann = jwt("platform", "ann", 300);
+		String bob = jwt("platform", "bob", 300);
+		var go = new java.util.concurrent.CountDownLatch(1);
+		door.calls.clear();
+		try (AclPool pool = service().maxSize(1).build()) {
+			Connection a = pool.getConnection(ActAs.token(ann));
+			Statement s = a.createStatement();
+			var reached = hold(call -> call.what().startsWith(at) && ann.equals(call.user()), go);
+			var running = CompletableFuture.supplyAsync(() -> meaning(() -> s.executeQuery("SELECT annsecret")));
+			assertTrue(reached.await(10, TimeUnit.SECONDS));
+			long started = System.nanoTime();
+			if (abort) {
+				a.abort(Runnable::run);
+			} else {
+				a.close();
+			}
+			try (Connection b = pool.getConnection(ActAs.token(bob))) {
+				assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(5), "the running call kept its place");
+				go.countDown();
+				assertEquals(PoolError.CLOSED, running.get(20, TimeUnit.SECONDS));
+				assertEquals(bob, who(b));
+			}
+			String session = door.of("prepare SELECT annsecret").get(0).session();
+			for (Call call : door.calls) {
+				if (call.what().contains("annsecret")) {
+					assertEquals(ann, call.user(), at + ": " + call.what());
+				}
+				assertFalse(call.session().equals(session) && bob.equals(call.user()), "the session was handed on");
+			}
+		} finally {
+			go.countDown();
+		}
+	}
+
+	@Test
+	void aLeaseClosedWhileItsCallRunsHandsNothingOn() throws Exception {
+		for (String at : List.of("prepare", "info", "stream")) {
+			closedWhileRunning(at, false);
+			closedWhileRunning(at, true);
+		}
+	}
+
+	/** ann's call waits for the pool's bearer; her lease ends and bob's begins before it comes. */
+	@Test
+	void aCallThatWaitsForTheBearerIsNobodyElses() throws Exception {
+		var slow = new java.util.concurrent.atomic.AtomicBoolean();
+		var reached = new java.util.concurrent.CountDownLatch(1);
+		var go = new java.util.concurrent.CountDownLatch(1);
+		Credential bearer = Credential.from("x", () -> {
+			if (slow.get()) {
+				reached.countDown();
+				go.await(20, TimeUnit.SECONDS);
+			}
+			return jwt("cluster", "pod", slow.get() ? 300 : 2);
+		});
+		try (AclPool pool = builder().workload(bearer).maxSize(1).build()) {
+			Connection a = pool.getConnection(ActAs.token(jwt("platform", "ann", 300)));
+			Statement s = a.createStatement();
+			Thread.sleep(2_100);
+			slow.set(true);
+			var running = CompletableFuture.supplyAsync(() -> meaning(() -> s.executeQuery("SELECT annsecret")));
+			assertTrue(reached.await(10, TimeUnit.SECONDS));
+			a.close();
+			go.countDown();
+			try (Connection b = pool.getConnection(ActAs.token(jwt("platform", "bob", 300)))) {
+				assertEquals(PoolError.CLOSED, running.get(20, TimeUnit.SECONDS));
+				who(b);
+			}
+			assertTrue(door.calls.stream().noneMatch(call -> call.what().contains("annsecret")), door.calls::toString);
+		}
+	}
+
+	@Test
+	void whatIsKeptFromALeaseMakesNoCall() throws Exception {
+		try (AclPool pool = service().maxSize(1).build()) {
+			Connection a = pool.getConnection(ActAs.token(jwt("platform", "ann", 300)));
+			var meta = a.getMetaData();
+			Statement s = a.createStatement();
+			a.close();
+			for (boolean bob : new boolean[] {false, true}) {
+				Connection b = bob ? pool.getConnection(ActAs.token(jwt("platform", "bob", 300))) : null;
+				door.calls.clear();
+				assertEquals(PoolError.CLOSED, meaning(meta::getCatalogs));
+				assertEquals(PoolError.CLOSED, meaning(meta::getDatabaseProductVersion));
+				assertSame(a, s.getConnection(), "a statement's connection is the lease that made it");
+				assertSame(a, meta.getConnection());
+				s.close();
+				assertTrue(door.calls.isEmpty(), door.calls::toString);
+				if (bob) {
+					b.close();
+				}
+			}
+		}
+	}
+
+	@Test
+	void aTokenNoHeaderCarriesIsRefused() throws Exception {
+		try (AclPool pool = service().maxSize(1).build()) {
+			door.calls.clear();
+			for (String end : List.of("\n", "\t", " ", "\u007f", "\u00e9")) {
+				String token = jwt("platform", "ann", 300) + end;
+				assertEquals(PoolError.USER_TOKEN, meaning(() -> pool.getConnection(ActAs.token(token))));
+			}
+			assertEquals(PoolError.USER_TOKEN,
+			    meaning(() -> pool.getConnection(ActAs.token(jwt("platform", "ann", -5)))), "an expired one");
+			assertTrue(door.of("prepare").isEmpty());
+		}
+	}
+
+	@Test
+	void aSessionChangedBySqlEndsWithTheLease() throws Exception {
+		for (String sql : List.of("SELECT 1; BEGIN", "SET threads = 1", "CREATE TEMP TABLE t AS SELECT 1", "ROLLBACK")) {
+			assertTrue(AclSql.mayChangeSession(sql), sql);
+		}
+		for (String sql : List.of("SELECT ';BEGIN'", "-- why\n (select 1);", "WITH a AS (SELECT 1) FROM a", "copy t to 'x'")) {
+			assertFalse(AclSql.mayChangeSession(sql), sql);
+		}
+		try (AclPool pool = service().maxSize(1).build()) {
+			try (Connection own = pool.getConnection(); Statement s = own.createStatement()) {
+				s.execute("SET threads = 1");
+			}
+			try (Connection a = pool.getConnection(ActAs.token(jwt("platform", "ann", 300)))) {
+				who(a);
+			}
+			assertEquals(2, pool.stats().opened());
+		}
+	}
+
+	@Test
+	void aCloseTheNodeDoesNotAnswerEnds() throws Exception {
+		var go = new java.util.concurrent.CountDownLatch(1);
+		try (AclPool pool = service().maxSize(1).build()) {
+			Connection a = pool.getConnection();
+			a.prepareStatement("SELECT 1");
+			hold(call -> call.what().equals("close"), go);
+			long started = System.nanoTime();
+			a.close();
+			assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(15));
+			assertEquals(0, pool.stats().leased());
+			assertEquals(0, pool.stats().idle(), "a session that did not close its statement is not handed on");
+		} finally {
+			go.countDown();
+		}
+	}
+
+	@Test
+	void aProviderThatIsDownIsAskedOnceForAllWhoWait() throws Exception {
+		var down = new java.util.concurrent.atomic.AtomicBoolean();
+		var asked = new AtomicInteger();
+		Credential bearer = Credential.from("x", () -> {
+			if (down.get()) {
+				asked.incrementAndGet();
+				Thread.sleep(1_000);
+				throw new java.io.IOException("down");
+			}
+			return jwt("cluster", "pod", 2);
+		});
+		try (AclPool pool = builder().workload(bearer).maxSize(5).build()) {
+			Thread.sleep(2_100);
+			down.set(true);
+			var threads = java.util.concurrent.Executors.newFixedThreadPool(5);
+			var all = new ArrayList<CompletableFuture<Void>>();
+			for (int i = 0; i < 5; i++) {
+				all.add(CompletableFuture.runAsync(() -> assertThrows(SQLException.class, () -> {
+					try (Connection c = pool.getConnection()) {
+						who(c);
+					}
+				}), threads));
+			}
+			for (var each : all) {
+				each.get(20, TimeUnit.SECONDS);
+			}
+			threads.shutdown();
+			assertTrue(asked.get() <= 2, "asked " + asked.get() + " times");
+		}
+	}
+
+	@Test
+	void anInterruptedCallerCostsNoSession() throws Exception {
+		try (AclPool pool = service().maxSize(3).build()) {
+			List<Connection> all = List.of(pool.getConnection(), pool.getConnection(), pool.getConnection());
+			for (Connection c : all) {
+				who(c);
+			}
+			String gone = door.of("stream").get(2).session();
+			all.get(0).close();
+			all.get(1).close();
+			door.refuses = call -> gone.equals(call.session())
+			    ? CallStatus.UNAVAILABLE.withDescription("x").toRuntimeException()
+			    : null;
+			assertEquals(PoolError.SESSION_LOST, meaning(() -> who(all.get(2))));
+			all.get(2).close();
+			Thread.currentThread().interrupt();
+			try {
+				assertEquals(PoolError.TIMEOUT, meaning(pool::getConnection));
+			} finally {
+				assertTrue(Thread.interrupted());
+			}
+			assertEquals(2, pool.stats().idle());
+			assertEquals(1, pool.stats().replaced());
+		}
+	}
+
 	@Test
 	void anAffinityToTheUsersSession() throws Exception {
 		for (boolean affinity : new boolean[] {true, false}) {
@@ -494,6 +716,8 @@ class AclPoolTest {
 			texts.put("acl: act_as: the user's token is refused", PoolError.USER_TOKEN);
 			texts.put("acl: act_as: this pool may act for none of the user's roles", PoolError.ACT_AS);
 			texts.put("acl: no select on sales.orders", null);
+			texts.put("acl: Binder Error: acl: act_as - a statement run for a user is one statement: BEGIN",
+			    PoolError.SESSION_STATE);
 			for (Map.Entry<String, PoolError> text : texts.entrySet()) {
 				door.refuses = call -> CallStatus.UNAUTHORIZED.withDescription(text.getKey()).toRuntimeException();
 				SQLException e = assertThrows(SQLException.class, () -> who(c));

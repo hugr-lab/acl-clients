@@ -56,6 +56,8 @@ def _kind(message: str, status):
         return NodeDraining if "draining" in message else SessionLost
     if "no longer usable - reconnect" in message:
         return SessionLost
+    if "acl: act_as - " in message and ("statement run for a user" in message or "pool session" in message):
+        return SessionStateRefused  # a transaction, SET, USE under a user
     if status == _Status.UNAUTHORIZED:
         if "act_as: the user's token is refused" in message:
             return UserTokenRefused

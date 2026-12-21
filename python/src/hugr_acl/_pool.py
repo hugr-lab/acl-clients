@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 import threading
 import time
 import warnings
@@ -18,6 +19,13 @@ from ._auth import Exchange, Principal
 from ._errors import PoolClosed, PoolTimeout, SessionLost, SessionStateRefused, UserTokenRefused, raising_typed, typed
 
 _ACT_AS = "acl.act_as"
+
+# A text of one statement that leaves the session as it was. Any other may open a transaction, set, attach or make a
+# temp: unsure is yes, and costs a new session.
+_STATELESS = re.compile(
+    r"(?:\s|\(|--[^\r\n]*[\r\n]|/\*(?:[^*/]|\*+[^*/]|/+[^*/])*\*+/)*"
+    r"(?:SELECT|FROM|WITH|VALUES|TABLE|INSERT|UPDATE|DELETE|MERGE|COPY|DESCRIBE|SUMMARIZE|SHOW|EXPLAIN)\b[^;]*[;\s]*",
+    re.IGNORECASE)
 
 
 @dataclass
@@ -97,14 +105,23 @@ def _typed_methods():
                  "adbc_execute_partitions", "adbc_read_partition"):
         inner = getattr(_dbapi.Cursor, name)
 
-        def call(self, *args, _inner=inner, **kwargs):
-            self._renew()
-            return _inner(self, *args, **kwargs)
+        def call(self, *args, _inner=inner, _sql=name in ("execute", "executemany", "executescript", "adbc_prepare"),
+                 **kwargs):
+            text = (args[0] if args else kwargs.get("operation")) if _sql else None
+            with self.connection._running(self, text, kwargs.get("temporary")):
+                self._renew()
+                return _inner(self, *args, **kwargs)
         call.__name__, call.__doc__ = name, inner.__doc__
         setattr(Cursor, name, raising_typed(call))
     for name in ("fetchone", "fetchmany", "fetchall", "fetchallarrow", "fetch_arrow", "fetch_arrow_table", "fetch_df",
                  "fetch_polars", "fetch_record_batch"):
-        setattr(Cursor, name, raising_typed(getattr(_dbapi.Cursor, name)))
+        inner = getattr(_dbapi.Cursor, name)
+
+        def fetch(self, *args, _inner=inner, **kwargs):
+            with self.connection._running(self):
+                return _inner(self, *args, **kwargs)
+        fetch.__name__, fetch.__doc__ = name, inner.__doc__
+        setattr(Cursor, name, raising_typed(fetch))
 
 
 _typed_methods()
@@ -118,6 +135,8 @@ class Connection:
         self._token = None
         self._cursors: list[Cursor] = []
         self._lost = self._changed = self._released = False
+        self._calls: list[Cursor] = []  # running now
+        self._mutex = threading.Lock()
 
     # what adbc's Cursor asks of its connection
     @property
@@ -134,6 +153,25 @@ class Connection:
     def _check(self):
         if self._released:
             raise PoolClosed("the lease was released")
+
+    @contextmanager
+    def _running(self, cursor, text=None, temporary=False):
+        """One call of a cursor. A lease released meanwhile cancels it, and it gives the session up on its way out."""
+        with self._mutex:
+            self._check()
+            self._calls.append(cursor)
+        if isinstance(text, bytes):
+            text = text.decode(errors="replace")
+        if self._act_as is None and (temporary or isinstance(text, str) and not _STATELESS.fullmatch(text)):
+            self._changed = True
+        try:
+            yield
+        finally:
+            with self._mutex:
+                self._calls.remove(cursor)
+                last = self._released and not self._calls
+            if last:
+                self._give_back()
 
     def _renew(self):
         """A callable `act_as` is asked before each statement: a lease may outlive a token."""
@@ -179,9 +217,21 @@ class Connection:
 
     def release(self) -> None:
         """Ends what the lease left open, takes the user off the session and gives it back. Twice is once."""
-        if self._released:
-            return
-        self._released = True
+        with self._mutex:
+            if self._released:
+                return
+            self._released = True
+            running = list(self._calls)
+            self._changed |= bool(running)
+        if not running:
+            self._give_back()
+        for cursor in running:
+            try:
+                cursor.adbc_cancel()
+            except Exception:  # noqa: BLE001 - it ends by itself then
+                pass
+
+    def _give_back(self) -> None:
         healthy = not self._changed
         for cursor in list(self._cursors):  # under the user's token: a prepared statement is the user's to close
             try:

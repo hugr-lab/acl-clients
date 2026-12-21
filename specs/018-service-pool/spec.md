@@ -262,8 +262,7 @@ async with AsyncPool("grpc+tls://hugr.example.org:32010", principal=..., max_siz
   task is cancelled meanwhile (anyio cancels at every await).
 - `hugr_acl.dbapi.connect` is the ordinary connection of spec 019, signing a person in.
 - The wheel is `py3-none-<platform>` (manylinux_2_28, macOS 13, Windows), with the library and its licences. A release
-  attaches the wheels; PyPI follows by trusted publishing once the project there names this repository's workflow
-  (`PYPI_PUBLISH`).
+  attaches the wheels and publishes them to PyPI by the organization's `PYPI_API_TOKEN`.
 
 ### Java: `AclPool` in `io.github.hugr-lab:acl-jdbc`
 
@@ -304,8 +303,16 @@ DataSource asUser = pool.actingFor(ActAs.token(userToken));  // a view per reque
 - The user's token, and a token exchanged for it, go only into the `x-acl-act-as` header of the lease they were given
   to (and the exchange's request to the IdP); never into a log, an exception's text, a `toString`, a metric label. The
   affinity key is `iss` + `sub` (claims, not the token); the exchange cache's key is a hash.
-- Release clears the header before the session goes back; a lease that failed mid-call is discarded rather than
-  reused, so a header can never ride a later lease of another user.
+- **A call keeps the user it began under**, whatever happens to its lease: the user is read when the call starts, before a
+  bearer's renewal. A lease given back while a call of its own still runs (a timeout's thread) does not free the session
+  under it: in Go the session comes back when that call ends, and only its context ends it sooner (the owner,
+  2026-12-21); in Python and Java the call is cancelled and the session discarded. What is kept from a lease given back -
+  a statement, `DatabaseMetaData` - makes no call. (Found in a review of the Java pool: one execute is several RPCs, and
+  the later ones went out as the next user, or as the pool.)
+- A token no header can carry (a control character, a space) is refused before the call: gRPC-Java drops such a header,
+  and the call would be the pool's own.
+- The pool's own lease that ran anything but a query, a write or a `COPY` ends its session: judged by the text's first
+  word, unsure is yes. It costs a new session and decides no right.
 - The pool's principal is the service's: the right to act for users is the policy's (`ALTER ROLE <pool> SET ACT FOR
   ROLES (…)`), never the library's. The library adds no trust; every decision is the node's. An exchange gives the
   service nothing the IdP's own rule for its client does not.
