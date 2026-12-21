@@ -1,6 +1,6 @@
 # Spec 019: an ADBC driver for the platform's nodes
 
-- **Status**: implemented - the front on the demo stand to follow
+- **Status**: implemented
 - **Date**: 2026-12-20
 - **Author**: the owner, 2026-12-20, on spec 018: "an ordinary ADBC driver can be made too, so that everything that
   speaks ADBC supports it"; "impersonation is not ADBC's - there statements run the ordinary way". Claude.

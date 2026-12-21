@@ -52,8 +52,10 @@ db, err := acladbc.NewDriver(nil).NewDatabase(map[string]string{
 ## Other languages
 
 The [releases](https://github.com/hugr-lab/acl-clients/releases) have an archive for each platform,
-`libadbc_driver_acl-<version>-<platform>.tar.gz`, with the library and the licences of what it links in. Put the library (`libadbc_driver_acl.so`, `libadbc_driver_acl.dylib`, `adbc_driver_acl.dll`) on the machine, and a manifest named
-`acl.toml`, with the library's full path, where ADBC looks for drivers, for example the folder `ADBC_DRIVER_PATH` names:
+`libadbc_driver_acl-<version>-<platform>.tar.gz`, with the library and the licences of what it links in. Put the
+library (`libadbc_driver_acl.so`, `libadbc_driver_acl.dylib`, `adbc_driver_acl.dll`) on the machine, and a manifest
+named `acl.toml`, with the library's full path, where ADBC looks for drivers, for example the folder
+`ADBC_DRIVER_PATH` names:
 
 ```toml
 manifest_version = 1

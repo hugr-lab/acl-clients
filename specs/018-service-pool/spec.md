@@ -1,6 +1,7 @@
 # Spec 018: a service's pool - connections that act for their users (Go, Python, Java)
 
-- **Status**: implemented (the front's end to end to follow)
+- **Status**: implemented; run by hand through the platform's front on its demo stand 2026-12-21 (Go, Python, Java) -
+  its own check there is hugr-platform spec 031's
 - **Date**: 2026-12-19 (the sign-in and the decisions: 2026-12-20)
 - **Author**: the owner's ask (a pool like pgx's `pgxpool`, with an "impersonate as" option on what it hands out), Claude.
   The owner, 2026-12-20, on the draft: the names, affinity on, the asyncio pool and the order accepted; and on signing
