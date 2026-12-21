@@ -25,6 +25,13 @@ jdbc/                 Maven, Java 17: io.github.hugrlab.acl.jdbc
   AclDatabaseMetaData the listings as SQL on the principal's surfaces (MetadataSql), RowsResultSet answers
   AclResultSet, DuckTypes, AclStruct   duckdb's types on results; Forwarding* generated (tools/)
   AclIngest, FlightIngest  bulk ingest + loads by key (spec 009), on Arrow's own Flight SQL client (reflection)
+go/                   the Go module github.com/hugr-lab/acl-clients/go (specs 018, 019; go 1.26, GOWORK=off)
+  aclauth/            the sign-in: sources, discovery, the IdP's flows, workloads, native users, the token exchange
+  acladbc/            the ADBC driver over arrow-adbc's Flight SQL driver; Conn.ActAs for a pool
+  aclpool/            a service's pool; internal/fakenode is the fake door + IdP of all three packages' tests
+  aclaws/             a module of its own: AWS's identity (the AWS SDK stays out of the main one)
+  libadbc_driver_acl/ a module of its own: the C library (generate.sh renders arrow-adbc's export template)
+  e2e/                build tag e2e, run by dev/clients-e2e.sh
 examples/{go,python,dotnet,java}
 examples/pipelines/   spark/ (3.5, 4), dbt/, python/ - with lineage (spec 004)
 examples/dbeaver/     drivers.xml - the driver as a DBeaver Generic driver (spec 006)
@@ -55,6 +62,8 @@ dev/marquez.sh && ACL_PIPELINES=1 ACL_OTEL=<acl-otel ext> dev/node.sh &   # line
 dev/pipelines-e2e.sh [spark3|spark4|dbt|python]     # the recipes + the joined graph in Marquez
 (cd examples/go && GOWORK=off ACL_TOKEN=$(../../dev/token.sh) ACL_INSECURE=1 go run .)
 (cd examples/python && ACL_USER=analyst2 ACL_PASSWORD=analyst2-pass ACL_INSECURE=1 python3 connect.py)
+(cd go && GOWORK=off go test -race ./...)           # ... and in go/aclaws, go/libadbc_driver_acl
+BUILD_DIR=../duckdb-acl/build/release dev/clients-e2e.sh  # Go + the C library on a node and a Keycloak of its own
 docker run --rm -v "$PWD/examples/dotnet":/src -w /src -e ACL_URI=https://host.docker.internal:32800 \
   -e ACL_TOKEN=... -e ACL_INSECURE=1 mcr.microsoft.com/dotnet/sdk:8.0 dotnet run
 ```

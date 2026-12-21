@@ -45,6 +45,67 @@ jobs:
           name: acl-jdbc
           path: jdbc/target/acl-jdbc-*-all.jar
 
+  go:
+    # specs 018, 019: the sign-in, the ADBC driver, the pool; their end to end (dev/clients-e2e.sh) needs a node and
+    # Keycloak - a developer's machine
+    name: Go clients
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/**/go.sum
+      - name: Formatting, and the C export is what generate.sh renders
+        run: |
+          test -z "$(gofmt -l go)" || { gofmt -l go; exit 1; }
+          go/libadbc_driver_acl/generate.sh
+          git diff --exit-code go/libadbc_driver_acl
+      - name: Test
+        run: |
+          for module in go go/aclaws; do (cd "$module" && go vet ./... && go test -race ./...); done
+          cd go && go vet -tags e2e ./e2e
+
+  adbc-library:
+    name: ADBC library (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux amd64, os: ubuntu-latest, file: libadbc_driver_acl.so}
+          - {name: linux arm64, os: ubuntu-24.04-arm, file: libadbc_driver_acl.so}
+          - {name: macOS arm64, os: macos-latest, file: libadbc_driver_acl.dylib}
+          - {name: windows amd64, os: windows-latest, file: adbc_driver_acl.dll}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOWORK: "off"
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/**/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        working-directory: go/libadbc_driver_acl
+        run: go build -tags driverlib -buildmode=c-shared -trimpath -ldflags "-s -w" -o "../dist/${{ matrix.file }}" .
+      - name: A driver manager loads it by name
+        run: |
+          pip install -q adbc-driver-manager pyarrow
+          python dev/adbc_library_check.py "go/dist/${{ matrix.file }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adbc-library-${{ matrix.name }}
+          path: go/dist/${{ matrix.file }}
+
   dbeaver:
     name: DBeaver plugin
     runs-on: ubuntu-latest

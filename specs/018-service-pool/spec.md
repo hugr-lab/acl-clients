@@ -1,6 +1,6 @@
 # Spec 018: a service's pool - connections that act for their users (Go, Python, Java)
 
-- **Status**: draft
+- **Status**: accepted - Go implemented; Python and Java to follow
 - **Date**: 2026-12-19 (the sign-in and the decisions: 2026-12-20)
 - **Author**: the owner's ask (a pool like pgx's `pgxpool`, with an "impersonate as" option on what it hands out), Claude.
   The owner, 2026-12-20, on the draft: the names, affinity on, the asyncio pool and the order accepted; and on signing
@@ -77,8 +77,11 @@ user.
 
 Every flow that talks to an IdP (the pool's client credentials, the user's token exchange) takes the issuer from
 `issuer` when it is set, and otherwise from the node: the door's `discover-auth` (duckdb-acl spec 064 - unauthenticated,
-also through the front) lists the issuers it trusts with their OIDC endpoints. **Exactly one issuer: it is taken**, its
-token endpoint from that answer. None or several: the pool does not open, with a typed error that names the issuers
+also through the front) lists the issuers it trusts with their OIDC endpoints. A choice is an issuer that can sign
+somebody in: one with a token endpoint or with clients listed. A cluster's own issuer (duckdb-acl spec 225) has neither,
+so trusting it beside the platform's IdP leaves the choice alone; an issuer whose endpoints the node could not read but
+that lists clients still counts, so a node with a sick IdP is ambiguous, never silently wrong. **Exactly one: it is
+taken**, its token endpoint from that answer. None or several: the pool does not open, with a typed error that names the issuers
 offered (names and URLs - nothing secret is in the answer); the service sets `issuer`. The node is asked once, when
 the pool opens; a refresh uses the endpoint it found. `issuer` takes the door's name for the issuer or its URL, as
 spec 015's `x-acl-issuer` does.
@@ -181,19 +184,21 @@ and Python's pool sits on it. Java has its own, inside the JDBC driver, which al
 ### Go: `github.com/hugr-lab/acl-clients/go/aclpool`
 
 One Go module `github.com/hugr-lab/acl-clients/go` (tags `go/vX.Y.Z`): the sign-in (`aclauth`), the ADBC driver
-(spec 019) and `aclpool` over them. Underneath is arrow-adbc's Flight SQL driver (`driver/flightsql`): each session is
-an `adbc.Connection` with the cookie middleware (one jar per connection); headers are the driver's
-`adbc.flight.sql.rpc.call_header.<name>` options - on the connection for the pool's bearer, on each statement for
-`x-acl-act-as` (a statement's headers ride its GetFlightInfo and its DoGet).
+(spec 019) and `aclpool` over them. Underneath is arrow-adbc's Flight SQL driver (`go/driver/flightsql`, a module of
+its own since ADBC 25): each session is an `adbc.Connection` with the cookie middleware (one jar per connection). The
+pool's bearer and `x-acl-act-as` are gRPC per-call credentials of the session's channel (`acladbc.Conn.ActAs`), not the
+driver's header options: those are copied onto a statement when it is made, so a prepared statement's close or a catalog
+call would miss a change; a credential is read by every call, a renewed bearer reaches an open connection, and taking
+the user off takes effect at once. The driver's traces and logs show only its own headers, never these.
 
 ```go
 pool, err := aclpool.New(ctx, aclpool.Config{
 	URI:        "grpc+tls://hugr.example.org:32010",
 	Principal:  aclpool.Workload(aclpool.TokenFile("/var/run/secrets/hugr/token")), // a projected token, used directly
-	// or: aclpool.ClientCredentials("mcp", aclpool.Assertion(aclpool.TokenFile(...)))  - at the IdP (the node's only one)
-	// or: aclpool.ClientCredentials("mcp", aclpool.SecretFile("/run/secrets/mcp"))       - a file Vault renders
+	// or: aclpool.ClientCredentials("mcp", aclpool.Assertion(aclpool.TokenFile(...)))        - at the IdP (the node's only one)
+	// or: aclpool.ClientCredentials("mcp", aclpool.Secret(aclpool.SecretFile("/run/secrets/mcp"))) - a file Vault renders
 	// or: aclpool.NativeUser("mcp-pool", aclpool.SecretFile("/run/secrets/mcp-pool"))
-	UserTokens: aclpool.Exchange{Audience: "hugr"}, // or nothing: users' tokens go as they are
+	UserTokens: &aclpool.Exchange{Audience: "hugr"}, // or nothing: users' tokens go as they are
 	MaxConns:   16,
 })
 defer pool.Close()
@@ -210,6 +215,15 @@ tables, err := conn.Query(ctx, "SELECT table_name FROM information_schema.tables
 // one statement: acquire, run, release when the reader is released
 rows, err = pool.Query(ctx, aclpool.ActAs(userToken), "SELECT count(*) FROM sales.orders")
 ```
+
+- Arguments are bound as one Arrow row (nil, bool, integers, floats, string, `[]byte`, `time.Time`); anything else, and
+  a bulk ingest, goes through `Conn.NewStatement`, the ADBC statement with its calls typed and closed by the lease.
+- `Conn.SetSessionOption` is the pool's own lease's only (`ErrSessionState` under a user); a session so changed ends
+  with the lease instead of going back.
+- After a session is lost, every idle one not heard of since is touched before it is handed out: a node that went away
+  took them all, and one caller has already paid for the news.
+- A call whose context ends is cancelled on the node, the first row of a long computation included (duckdb-acl spec
+  226), so the session is free for the next lease.
 
 ### Python: `hugr-acl` (import `hugr_acl`)
 
@@ -286,7 +300,8 @@ DataSource asUser = pool.actingFor(userToken);  // a view per request, for JdbcT
   itself; affinity; a lost session discarded; the bearer refreshed; the IdP chosen when the door offers one and refused
   (with the names) when it offers two; a native sign-in renewed before its ticket's `exp`; an exchange made once per
   user token and again after its `exp`, never written.
-- **e2e** against `dev/node.sh` (a policy with a pool role that may act for two users): two users on one pool session
+- **e2e** (`dev/clients-e2e.sh`: a Keycloak and a node of its own; Keycloak's realm `cluster` plays a cluster's issuer,
+  a client of it the pod) (a policy with a pool role that may act for two users): two users on one pool session
   read their own slices (row-level security by a claim), the pool's own lease reads nothing, a user the pool may not
   act for is refused with the typed error, a transaction under act-as refused by the lease, a prepared statement per
   user, a node session killed (`acl_session_kill`) replaced at the next acquire, the pool's token refreshed (a
