@@ -101,10 +101,19 @@ jobs:
         run: |
           pip install -q adbc-driver-manager pyarrow
           python dev/adbc_library_check.py "go/dist/${{ matrix.file }}"
+      - name: The Python package (spec 018) carries it
+        run: |
+          python/build_wheel.sh "go/dist/${{ matrix.file }}"
+          pip install -q python/dist/*.whl pytest
+          cp -r python/tests "$RUNNER_TEMP/tests" && cd "$RUNNER_TEMP"
+          python -m pytest -q -rs tests | tee tests.log
+          ! grep -q "carries no driver" tests.log
       - uses: actions/upload-artifact@v4
         with:
           name: adbc-library-${{ matrix.name }}
-          path: go/dist/${{ matrix.file }}
+          path: |
+            go/dist/${{ matrix.file }}
+            python/dist/*.whl
 
   dbeaver:
     name: DBeaver plugin

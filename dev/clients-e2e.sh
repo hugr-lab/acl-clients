@@ -101,6 +101,8 @@ echo "--- Go"
 (cd "$HERE/../go" && go test -count=1 -timeout 3m -tags e2e ./e2e)
 echo "--- Python over the C library"
 python3 "$HERE/clients_e2e_driver.py"
+echo "--- the Python pool"
+ADBC_DRIVER_PATH="$WORK/manifests" PYTHONPATH="$HERE/../python/src" python3 "$HERE/clients_e2e_python.py"
 if [ -n "${KEEP:-}" ]; then
 	echo "left running: $ACL_E2E_URI, $KC, $WORK"
 fi

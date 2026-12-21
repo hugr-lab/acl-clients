@@ -25,3 +25,6 @@ dev/docker-volume/
 .pytest_cache/
 .maven.xml
 /go/dist/
+# the Python package (spec 018): the wheel, and the driver build_wheel.sh puts in for it
+/python/dist/
+/python/build/

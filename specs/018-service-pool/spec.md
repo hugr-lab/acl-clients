@@ -1,6 +1,6 @@
 # Spec 018: a service's pool - connections that act for their users (Go, Python, Java)
 
-- **Status**: accepted - Go implemented; Python and Java to follow
+- **Status**: accepted - Go and Python implemented; Java to follow
 - **Date**: 2026-12-19 (the sign-in and the decisions: 2026-12-20)
 - **Author**: the owner's ask (a pool like pgx's `pgxpool`, with an "impersonate as" option on what it hands out), Claude.
   The owner, 2026-12-20, on the draft: the names, affinity on, the asyncio pool and the order accepted; and on signing
@@ -235,21 +235,33 @@ An asyncio pool for async servers (an MCP server is one) runs the driver's calls
 GIL.
 
 ```python
-from hugr_acl import Pool, AsyncPool, workload, exchange
+from hugr_acl import AsyncPool, Pool, exchange, token_file, workload
 
 pool = Pool("grpc+tls://hugr.example.org:32010",
-            principal=workload(token_file="/var/run/secrets/hugr/token"),
-            user_tokens=exchange(audience="hugr"),
+            principal=workload(token_file("/var/run/secrets/hugr/token")),
+            user_tokens=exchange("hugr"),
             max_size=16)
-with pool.connection(act_as=user_token) as conn:
-    with conn.cursor() as cur:
-        cur.execute("SELECT id, amount FROM sales.orders WHERE region = ?", ("north",))
-        table = cur.fetch_arrow_table()
+with pool.connection(act_as=user_token) as conn, conn.cursor() as cur:
+    cur.execute("SELECT id, amount FROM sales.orders WHERE region = ?", ("north",))
+    table = cur.fetch_arrow_table()
 
-apool = AsyncPool("grpc+tls://hugr.example.org:32010", principal=..., max_size=16)
-async with apool.connection(act_as=user_token) as conn:
-    table = await conn.fetch_arrow("SELECT count(*) FROM sales.orders")
+async with AsyncPool("grpc+tls://hugr.example.org:32010", principal=..., max_size=16) as apool:
+    async with apool.connection(act_as=user_token) as conn:
+        table = await conn.fetch_arrow("SELECT count(*) FROM sales.orders")
 ```
+
+- A credential is an object that names where it is read (`token_file`, `secret_file`, `secret_env`, `gcp`, `azure`,
+  `aws`); a string in its place is refused, so a secret cannot be passed by its value.
+- `act_as` may be a callable, asked before each statement. An empty token is refused, never the pool's own lease.
+- The driver manager keeps the message and the ADBC status of an error, not the call's own code, so an error is typed by
+  its status, the driver's text and the code that text ends with. Each type is also the PEP 249 class ADBC raised.
+- A cursor's `rowcount` after `execute` is -1 (ADBC's DBAPI asks for a result); `executemany`, and `AsyncPool`'s
+  `execute`, answer the rows changed.
+- A cancelled asyncio task cancels its statement; the session goes back when the statement has ended, however often the
+  task is cancelled meanwhile (anyio cancels at every await).
+- `hugr_acl.dbapi.connect` is the ordinary connection of spec 019, signing a person in.
+- The wheel is `py3-none-<platform>`, with the library and its licences. Publishing it (the manylinux tag included) comes
+  with the release of the C library.
 
 ### Java: `AclPool` in `io.github.hugr-lab:acl-jdbc`
 

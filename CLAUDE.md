@@ -32,6 +32,7 @@ go/                   the Go module github.com/hugr-lab/acl-clients/go (specs 01
   aclaws/             a module of its own: AWS's identity (the AWS SDK stays out of the main one)
   libadbc_driver_acl/ a module of its own: the C library (generate.sh renders arrow-adbc's export template)
   e2e/                build tag e2e, run by dev/clients-e2e.sh
+python/               the package hugr-acl (spec 018): dbapi, Pool, AsyncPool over the C library; build_wheel.sh
 examples/{go,python,dotnet,java}
 examples/pipelines/   spark/ (3.5, 4), dbt/, python/ - with lineage (spec 004)
 examples/dbeaver/     drivers.xml - the driver as a DBeaver Generic driver (spec 006)
@@ -54,6 +55,7 @@ A local JDK 21 and Maven exist since 2026-10-11 (Homebrew; `JAVA_HOME=/opt/homeb
 default is a newer JDK); no .NET. CI and the examples build in Docker:
 
 ```sh
+pip install -e "python[test]" && (cd python && pytest)   # the Python package; python/build_wheel.sh: its wheel
 dev/keycloak.sh && dev/node.sh &                   # the dev node (needs a built ../duckdb-acl)
 docker run --rm -v acl-m2:/root/.m2 -v "$PWD/jdbc":/src -w /src maven:3-eclipse-temurin-17 mvn -B test
 dev/jdbc-e2e.sh [all]                               # driver e2e against the dev node + Keycloak
