@@ -24,3 +24,4 @@ dev/docker-volume/
 *.egg-info/
 .pytest_cache/
 .maven.xml
+/go/dist/
