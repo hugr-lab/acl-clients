@@ -82,6 +82,12 @@ DataSource asUser = pool.actingFor(ActAs.token(userToken));   // for JdbcTemplat
 
 The sources are on [Signing in](sign-in.md#a-service).
 
+Microsoft Entra gives a service account a token only for a scope, `api://<the platform's application>/.default`:
+
+| Go | Python | Java |
+| --- | --- | --- |
+| `ClientCredentials(id, auth, "api://…/.default")` | `options={"acl.scope": "api://…/.default"}` | `.scope("api://…/.default")` |
+
 ## The user's token
 
 Pass the access token the user's request came with. When a lease may outlive it, pass a function instead: it is asked
