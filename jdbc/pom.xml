@@ -200,7 +200,8 @@
             <configuration>
               <publishingServerId>central</publishingServerId>
               <autoPublish>true</autoPublish>
-              <waitUntil>published</waitUntil>
+              <!-- accepted and valid is what a build can wait for: publishing goes on at Central, for as long as it takes -->
+              <waitUntil>validated</waitUntil>
             </configuration>
           </plugin>
         </plugins>

@@ -54,7 +54,12 @@ Push a tag `v<major>.<minor>.<patch>` (for example `v0.1.0`). `.github/workflows
    `.sha256`;
 3. publishes `io.github.hugr-lab:acl-jdbc:<version>` to **Maven Central**. The published artifacts
    are the jar with its dependencies in the pom, the `all` classifier, sources and javadoc, all
-   signed.
+   signed. A job of its own, which ends when Central has accepted and validated them: Central then
+   publishes them in its own time, and nothing else waits for it.
+
+A release that stopped half way is finished for the same tag, from its sources: `gh workflow run release.yml
+-f tag=v<major>.<minor>.<patch>`. What is already out (the release and its driver, a Go tag, a wheel on PyPI) is
+kept; Maven Central is left alone unless `-f central=true` asks for it, since it accepts a version once.
 
 The Central step runs only once the repository sees four secrets, and says it was skipped until then:
 
