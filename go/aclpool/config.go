@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow/memory"
@@ -80,10 +81,11 @@ func Workload(token Source) Principal {
 	return Principal{build: func(aclauth.Door, *aclauth.IdP) aclauth.TokenSource { return aclauth.Workload(token) }}
 }
 
-// ClientCredentials is a service account of the identity provider.
-func ClientCredentials(clientID string, auth ClientAuth) Principal {
+// ClientCredentials is a service account of the identity provider. A scope is asked for where the identity provider needs
+// one: Microsoft Entra answers only "api://<the platform's application>/.default".
+func ClientCredentials(clientID string, auth ClientAuth, scopes ...string) Principal {
 	return Principal{clientID: clientID, auth: &auth, build: func(_ aclauth.Door, idp *aclauth.IdP) aclauth.TokenSource {
-		return aclauth.ClientCredentials(idp, clientID, auth, "")
+		return aclauth.ClientCredentials(idp, clientID, auth, strings.Join(scopes, " "))
 	}}
 }
 

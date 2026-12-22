@@ -418,6 +418,27 @@ func TestExchange(t *testing.T) {
 	}
 }
 
+func TestClientCredentialsScope(t *testing.T) {
+	t.Parallel()
+	node := fakenode.Start(t)
+	idp := fakenode.StartIdP(t, func(url.Values) (int, map[string]any) {
+		return 200, map[string]any{"access_token": jwt("svc"), "expires_in": 3600}
+	})
+	node.Trust(idp.Issuer("corp"))
+	auth := Assertion(TokenFile(file(t, "workload.jwt.token")))
+	for _, tc := range []struct {
+		scopes []string
+		want   string
+	}{{nil, ""}, {[]string{"api://hugr/.default"}, "api://hugr/.default"}} {
+		p := start(t, node, func(c *Config) { c.Principal = ClientCredentials("mcp", auth, tc.scopes...) })
+		lease(t, p).Release()
+		forms := idp.Forms()
+		if form := forms[len(forms)-1]; form.Get("scope") != tc.want || form.Has("scope") != (tc.want != "") {
+			t.Errorf("scopes %v: sent %v", tc.scopes, form["scope"])
+		}
+	}
+}
+
 func TestHealthAndRotation(t *testing.T) {
 	t.Parallel()
 	node := fakenode.Start(t)
