@@ -23,6 +23,7 @@ with PKCE) and **a device code**. It also keeps and refreshes tokens, so nobody 
 | [`go/aclpool`](go/) | a service's connection pool that runs statements as its users (Go) | a workload's identity, a service account, a node's user |
 | [`python/`](python/) | `hugr-acl`: the same for Python - DB-API connections that sign in, `Pool` and `AsyncPool` | the same |
 | [`jdbc/` `AclPool`](docs/pools.md) | the same pool for Java, a `javax.sql.DataSource` | the same |
+| [`hugr-policy`](docs/policy.md) | a node's policy kept in files: planned on a pull request, synced after the merge | a pipeline's token, a workload's identity, a person |
 | [`examples/go`](examples/go/) | ADBC Flight SQL driver (Go) | token or password |
 | [`examples/python`](examples/python/connect.py) | ADBC Flight SQL driver (Python) | token or password |
 | [`examples/dotnet`](examples/dotnet/) | Apache.Arrow.Flight.Sql | token or password |

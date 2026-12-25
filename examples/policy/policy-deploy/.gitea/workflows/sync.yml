@@ -1,0 +1,38 @@
+# Syncs the protected branch of the policy's repository. This file lives in a repository of its own that administrators
+# alone push to: a runner serves whatever a branch of its repository asks, so the one that may SYNC must not serve pull
+# requests.
+#   on the schedule   what adds and changes is written; a plan that removes fails here, and its id is in the output
+#   by hand           with that id, once a person has read the plan
+name: policy sync
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: "The id of the plan that was read; needed when it removes something"
+        type: string
+concurrency: policy-sync
+jobs:
+  sync:
+    runs-on: hugr-policy-sync
+    env:
+      POLICY: ${{ github.server_url }}/${{ vars.POLICY_REPOSITORY }}
+      TOKEN: ${{ secrets.POLICY_READ_TOKEN }}
+      PLAN: ${{ inputs.plan }}
+    steps:
+      - name: The files of the protected branch
+        run: |
+          git init -q policy && cd policy
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 "$POLICY" refs/heads/main
+          git checkout -q FETCH_HEAD
+      - name: Plan, then sync
+        working-directory: policy
+        run: |
+          code=0
+          hugr-policy plan || code=$?
+          case "$code" in
+            0) exit 0 ;;
+            2) hugr-policy sync ${PLAN:+--plan "$PLAN"} ;;
+            *) exit "$code" ;;
+          esac

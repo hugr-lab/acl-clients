@@ -1,0 +1,54 @@
+# One runner. Two of these: hugr-policy-plan, registered with the policy's repository, and hugr-policy-sync, registered
+# with policy-deploy - each a service account of its own, so that the node tells them apart.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hugr-policy-plan
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hugr-policy-plan
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: hugr-policy-plan}
+  template:
+    metadata:
+      labels: {app: hugr-policy-plan}
+    spec:
+      serviceAccountName: hugr-policy-plan
+      automountServiceAccountToken: false # no token for the cluster's own API
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
+      containers:
+        - name: runner
+          image: registry.example.com/hugr-policy-runner:1
+          env:
+            - {name: GITEA_INSTANCE_URL, value: "https://gitea.example.com"}
+            - {name: GITEA_RUNNER_NAME, value: hugr-policy-plan}
+            - {name: GITEA_RUNNER_LABELS, value: "hugr-policy-plan:host"}
+            - {name: GITEA_RUNNER_REGISTRATION_TOKEN_FILE, value: /run/registration/token}
+            - {name: HUGR_POLICY_NODE, value: "grpc+tls://sql.example.com:443"}
+            - {name: HUGR_POLICY_WORKLOAD_FILE, value: /var/run/secrets/hugr/token}
+          volumeMounts:
+            - {name: hugr, mountPath: /var/run/secrets/hugr, readOnly: true}
+            - {name: registration, mountPath: /run/registration, readOnly: true}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: hugr
+          projected:
+            sources:
+              - serviceAccountToken: {audience: hugr, path: token, expirationSeconds: 3600}
+        - name: registration
+          secret: {secretName: hugr-policy-plan-registration} # key `token`: the repository's Settings, Actions, Runners
+        - name: data
+          persistentVolumeClaim: {claimName: hugr-policy-plan} # the runner's registration
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hugr-policy-plan
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}

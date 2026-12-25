@@ -1,0 +1,71 @@
+# A pull request plans; a merge to main plans again, waits for a person when something differs, and syncs that plan.
+#
+# Two service connections of the kind Azure Resource Manager with workload identity federation, a principal each:
+#   hugr-policy-plan   may PLAN; any branch may use it
+#   hugr-policy-sync   may SYNC; its "Approvals and checks" hold an approval and a branch control for refs/heads/main -
+#                      they are Azure's, so an edit of this file in a branch takes neither away
+# A pull request in Azure Repos runs this file by the branch policy "Build validation" of main, not by a trigger here.
+trigger:
+  branches: {include: [main]}
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  HUGR_POLICY_NODE: grpc+tls://sql.example.com:443
+  APPLICATION: api://hugr # the application the node's tokens are for
+
+stages:
+  - stage: plan
+    jobs:
+      - job: plan
+        steps:
+          - checkout: self
+            persistCredentials: false
+          - script: pip install "hugr-acl[policy]" && hugr-policy check
+            displayName: The files
+          - task: AzureCLI@2
+            name: plan
+            displayName: The plan
+            inputs:
+              azureSubscription: hugr-policy-plan
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                code=0
+                hugr-policy plan --format markdown --out plan.json \
+                  --token-command "az account get-access-token --resource $APPLICATION --query accessToken -o tsv" \
+                  > plan.md || code=$?
+                cat plan.md
+                echo "##vso[task.uploadsummary]$PWD/plan.md"
+                echo "##vso[task.setvariable variable=code;isOutput=true]$code"
+                [ "$code" != 1 ]
+          - publish: plan.json
+            artifact: plan
+            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+
+  - stage: sync
+    dependsOn: plan
+    condition: >-
+      and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      eq(dependencies.plan.outputs['plan.plan.code'], '2'))
+    lockBehavior: sequential
+    jobs:
+      - job: sync
+        steps:
+          - checkout: self
+            persistCredentials: false
+          - download: current
+            artifact: plan
+          - script: pip install "hugr-acl[policy]"
+            displayName: The tool
+          - task: AzureCLI@2
+            displayName: Sync the plan that was approved
+            inputs:
+              azureSubscription: hugr-policy-sync
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                hugr-policy sync --plan-file "$(Pipeline.Workspace)/plan/plan.json" \
+                  --token-command "az account get-access-token --resource $APPLICATION --query accessToken -o tsv"

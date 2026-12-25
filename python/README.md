@@ -42,6 +42,11 @@ A lease acting for a user runs no transaction and changes no session option: the
 what to do: `UserTokenRefused` (the user signs in again), `ActAsRefused` (the pool may not act for this user),
 `SessionLost` and `NodeDraining` (the next lease opens a new session; whether the statement ran is not known).
 
+## A policy kept in files
+
+`pip install "hugr-acl[policy]"` adds the command `hugr-policy`: it plans and syncs a node's policy from a repository, by
+hand or in CI. See [docs/policy.md](https://github.com/hugr-lab/acl-clients/blob/main/docs/policy.md).
+
 ## Development
 
 ```sh

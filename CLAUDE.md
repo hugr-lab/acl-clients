@@ -34,7 +34,9 @@ go/                   the Go module github.com/hugr-lab/acl-clients/go (specs 01
   libadbc_driver_acl/ a module of its own: the C library (generate.sh renders arrow-adbc's export template)
   e2e/                build tag e2e, run by dev/clients-e2e.sh
 python/               the package hugr-acl (spec 018): dbapi, Pool, AsyncPool over the C library; build_wheel.sh
+  src/hugr_acl/policy/ the command hugr-policy (spec 020): files.py the repository, node.py the statements, show.py a plan
 examples/{go,python,dotnet,java}
+examples/policy/      a policy's repository with its Azure DevOps and Gitea pipelines (spec 020)
 examples/pipelines/   spark/ (3.5, 4), dbt/, python/ - with lineage (spec 004)
 examples/dbeaver/     drivers.xml - the driver as a DBeaver Generic driver (spec 006)
 dbeaver/              the DBeaver plugin (spec 007): Tycho against one DBeaver release's bundles (build.sh fetches it);
@@ -67,6 +69,8 @@ dev/pipelines-e2e.sh [spark3|spark4|dbt|python]     # the recipes + the joined g
 (cd examples/python && ACL_USER=analyst2 ACL_PASSWORD=analyst2-pass ACL_INSECURE=1 python3 connect.py)
 (cd go && GOWORK=off go test -race ./...)           # ... and in go/aclaws, go/libadbc_driver_acl
 BUILD_DIR=../duckdb-acl/build/release dev/clients-e2e.sh  # Go + the C library on a node and a Keycloak of its own
+BUILD_DIR=../duckdb-acl/build/release dev/policy-e2e.sh        # hugr-policy on a node of its own
+BUILD_DIR=../duckdb-acl/build/release dev/policy-gitea-e2e.sh  # examples/policy on a Gitea with two runners
 docker run --rm -v "$PWD/examples/dotnet":/src -w /src -e ACL_URI=https://host.docker.internal:32800 \
   -e ACL_TOKEN=... -e ACL_INSECURE=1 mcr.microsoft.com/dotnet/sdk:8.0 dotnet run
 ```

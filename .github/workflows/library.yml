@@ -59,7 +59,7 @@ jobs:
             sed "s/^version = .*/version = \"$VERSION\"/" python/pyproject.toml > pyproject.new && mv pyproject.new python/pyproject.toml
           fi
           python/build_wheel.sh "go/dist/${{ matrix.file }}"
-          pip install -q python/dist/*.whl pytest
+          pip install -q python/dist/*.whl pytest pyyaml
           cp -r python/tests "$RUNNER_TEMP/tests" && cd "$RUNNER_TEMP"
           python -m pytest -q -rs tests | tee tests.log
           ! grep -q "carries no driver" tests.log
