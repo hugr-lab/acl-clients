@@ -45,9 +45,9 @@ class Plan:
         return "\n".join(out) + "\n"
 
     def markdown(self) -> str:
-        out = [f"### Policy: {self.counts()}", ""]
+        out = [f"### Policy: {self.counts()}"]
         if self.lines:
-            out += ["| | Set | What | Before | After | Note |", "| --- | --- | --- | --- | --- | --- |"]
+            out += ["", "| | Set | What | Before | After | Note |", "| --- | --- | --- | --- | --- | --- |"]
         for row in self.lines[:SHOWN]:
             cells = (row["action"], row["set"], _what(row, with_set=False), row["before"], row["after"], row["note"])
             out.append("| " + " | ".join(_cell(cell) for cell in cells) + " |")

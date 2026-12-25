@@ -1,6 +1,6 @@
 # Spec 020: `hugr-policy` - a node's policy kept in files
 
-- **Status**: implemented; the Azure DevOps example is not run yet (it needs an organisation)
+- **Status**: implemented
 - **Date**: 2026-12-25
 - **Author**: Claude, on the owner's decisions of 2026-12-24 / 25 (one tool, no CI system's own; Azure DevOps and Gitea
   are built for and tested; optional everywhere; a repository of policy is usually a private one)
@@ -115,7 +115,9 @@ environment, and the workflow names none of them.
 - `dev/policy-gitea-e2e.sh`: the Gitea example as it stands on a Gitea with its two runners - a pull request's comment, the
   sync of the branch, a removal that waits for its id, a refusal. Its runners sign in as native users; the pod's token is
   duckdb-acl spec 225's to test.
-- The Azure DevOps example needs an organisation.
+- The Azure DevOps example, run by hand on 2026-12-25 in an organisation, with an agent of its own: Entra tokens without a secret, a
+  pull request's plan, a branch that asks for the connection that writes (refused by the branch control), the merge's
+  approval and sync.
 
 ## Alternatives
 

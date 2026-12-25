@@ -94,7 +94,8 @@ ACL ADMIN GRANT SOURCE sales_pg TO ROLE policy_plan; -- the sources the tables a
 ACL ADMIN GRANT SOURCE sales_pg TO ROLE policy_sync;
 ```
 
-Whoever may push a branch may run a command as the first one: it reads what the plan shows of these sets.
+A role with a right to a set administers, so the node gives it by a mapping of the client alone, as below, and never as
+`ROLES CONSTANT`. Whoever may push a branch may run a command as the first one: it reads what the plan shows of these sets.
 
 ### Azure DevOps
 
@@ -105,10 +106,9 @@ In Azure Repos the pull request's run is a **Build validation** of main's branch
 
 ```sql
 ACL ADMIN CREATE ISSUER entra URL 'https://login.microsoftonline.com/<tenant>/v2.0';
-ACL ADMIN CREATE CLIENT policy_plan ISSUER entra AUDIENCES ('<application id>')
-    REQUIRE (oid = '<object id of the first principal>') ROLES CONSTANT ('policy_plan');
-ACL ADMIN CREATE CLIENT policy_sync ISSUER entra AUDIENCES ('<application id>')
-    REQUIRE (oid = '<object id of the second principal>') ROLES CONSTANT ('policy_sync');
+ACL ADMIN CREATE CLIENT policy ISSUER entra AUDIENCES ('<application id>') ROLES FROM ('oid');
+ACL ADMIN MAP CLAIM '<object id of the first principal>'  FROM CLIENT policy TO ROLE policy_plan;
+ACL ADMIN MAP CLAIM '<object id of the second principal>' FROM CLIENT policy TO ROLE policy_sync;
 ```
 
 The application the tokens are for has `requestedAccessTokenVersion` 2 in its manifest, or their issuer is another one.
@@ -132,14 +132,13 @@ cluster's issuer:
 
 ```sql
 ACL ADMIN CREATE ISSUER cluster URL 'https://kubernetes.default.svc.cluster.local' KUBERNETES;
-ACL ADMIN CREATE CLIENT policy_plan ISSUER cluster AUDIENCES ('hugr')
-    REQUIRE (sub = 'system:serviceaccount:ci:hugr-policy-plan') ROLES CONSTANT ('policy_plan');
-ACL ADMIN CREATE CLIENT policy_sync ISSUER cluster AUDIENCES ('hugr')
-    REQUIRE (sub = 'system:serviceaccount:ci:hugr-policy-sync') ROLES CONSTANT ('policy_sync');
+ACL ADMIN CREATE CLIENT policy ISSUER cluster AUDIENCES ('hugr') ROLES FROM ('sub');
+ACL ADMIN MAP CLAIM 'system:serviceaccount:ci:hugr-policy-plan' FROM CLIENT policy TO ROLE policy_plan;
+ACL ADMIN MAP CLAIM 'system:serviceaccount:ci:hugr-policy-sync' FROM CLIENT policy TO ROLE policy_sync;
 ```
 
 ### Another system
 
 It needs two things: a token of its own for the job (GitHub's and GitLab's OIDC tokens do), and a place for the second
-identity that a branch cannot reach, such as a protected environment. Name that place in the client's `REQUIRE`: for
-GitHub `sub = 'repo:corp/sales-policy:environment:policy'`.
+identity that a branch cannot reach, such as a protected environment. Map that place's own claim: for GitHub `sub` is
+`repo:corp/sales-policy:environment:policy`.
