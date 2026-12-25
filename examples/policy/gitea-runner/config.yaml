@@ -1,0 +1,4 @@
+runner:
+  capacity: 1
+host:
+  workdir_parent: /data/work

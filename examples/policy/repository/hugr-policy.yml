@@ -1,0 +1,5 @@
+# Which files are of which policy set. A policy file in one of these folders that no pattern takes is refused.
+repository: corp/sales-policy
+sets:
+  sales_model: model/**
+  sales_access: access/**

@@ -1,0 +1,33 @@
+# A pull request: what its files would change, as a comment. The runner signs in as a workload that may PLAN and nothing
+# else: whoever may push a branch here can run a command on it.
+name: policy plan
+on: [pull_request]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  plan:
+    runs-on: hugr-policy-plan
+    env:
+      TOKEN: ${{ github.token }}
+      REPO: ${{ github.server_url }}/${{ github.repository }}
+      COMMENTS: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+      REF: refs/pull/${{ github.event.pull_request.number }}/head
+    steps:
+      - name: The files
+        run: |
+          git init -q policy && cd policy
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 "$REPO" "$REF"
+          git checkout -q FETCH_HEAD
+          hugr-policy check
+      - name: The plan
+        working-directory: policy
+        run: |
+          code=0
+          hugr-policy plan --format markdown > ../plan.md 2> ../refused.txt || code=$?
+          cat ../plan.md ../refused.txt
+          [ -s ../plan.md ] || { echo '### Policy: refused'; echo '```'; cat ../refused.txt; echo '```'; } > ../plan.md
+          python3 -c 'import json; print(json.dumps({"body": open("../plan.md", encoding="utf-8").read()}))' > ../comment.json
+          curl -fsS -o /dev/null -H "Authorization: token $TOKEN" -H "Content-Type: application/json" \
+            --data-binary @../comment.json "$COMMENTS" || echo "no comment written: a fork's token may not"
+          [ "$code" != 1 ]
