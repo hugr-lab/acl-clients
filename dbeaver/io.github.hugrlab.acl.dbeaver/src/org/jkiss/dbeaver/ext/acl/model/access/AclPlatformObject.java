@@ -125,6 +125,11 @@ public abstract class AclPlatformObject implements DBSObject, DBPRefreshableObje
 		return creating;
 	}
 
+	/** A new object made in a schema (spec 021): its name goes on from the schema's path. */
+	public void startIn(String prefix) {
+		setName(prefix);
+	}
+
 	public void markCreating() {
 		this.creating = true;
 		this.persisted = false;
@@ -150,6 +155,19 @@ public abstract class AclPlatformObject implements DBSObject, DBPRefreshableObje
 	@Nullable
 	public String catalogOf() {
 		return null;
+	}
+
+	/** The catalog an object of one is in: its row's, or - a new one - the catalog it is made under, in a schema or not. */
+	@Nullable
+	protected String catalogHeld() {
+		String catalog = text("catalog");
+		if (catalog != null) {
+			return catalog;
+		}
+		if (parent instanceof AclObjectSchema schema) {
+			return schema.catalog();
+		}
+		return parent instanceof AclVirtualCatalog held ? held.getName() : null;
 	}
 
 	/** Whether this principal is offered the action on it (the node decides anyway). */

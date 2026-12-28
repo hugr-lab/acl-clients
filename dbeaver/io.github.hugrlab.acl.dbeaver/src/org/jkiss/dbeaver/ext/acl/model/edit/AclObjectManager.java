@@ -15,6 +15,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.acl.model.AclDataSource;
 import org.jkiss.dbeaver.ext.acl.model.access.AclAnswer;
+import org.jkiss.dbeaver.ext.acl.model.access.AclObjectSchema;
 import org.jkiss.dbeaver.ext.acl.model.access.AclPlatformObject;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.edit.DBECommand;
@@ -109,6 +110,9 @@ public abstract class AclObjectManager<T extends AclPlatformObject> extends SQLO
 			throw new DBException("duckdb-acl: nothing to create it in");
 		}
 		T made = make(owner);
+		if (owner instanceof AclObjectSchema schema && !schema.prefix().isEmpty()) {
+			made.startIn(schema.prefix());
+		}
 		made.markCreating();
 		return made;
 	}

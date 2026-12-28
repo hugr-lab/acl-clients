@@ -37,11 +37,7 @@ public class AclVirtualSchema extends AclPlatformObject implements Operable {
 	}
 
 	public String catalog() {
-		String catalog = text("catalog");
-		if (catalog == null && getParentObject() instanceof AclVirtualCatalog parentCatalog) {
-			return parentCatalog.getName();
-		}
-		return catalog;
+		return catalogHeld();
 	}
 
 	/** alias (live: a name under it resolves through it) or expansion (one record per object, read once). */

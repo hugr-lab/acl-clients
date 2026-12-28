@@ -37,11 +37,7 @@ public class AclReferenceEntry extends AclPlatformObject {
 	}
 
 	public String catalog() {
-		String catalog = text("catalog");
-		if (catalog == null && getParentObject() instanceof AclVirtualCatalog parentCatalog) {
-			return parentCatalog.getName();
-		}
-		return catalog;
+		return catalogHeld();
 	}
 
 	@Property(viewable = true, editable = true, order = 2, name = "From object", listProvider = AclObjectNames.class)
@@ -51,6 +47,12 @@ public class AclReferenceEntry extends AclPlatformObject {
 
 	public void setFromObject(String value) {
 		edit("fromObject", value);
+	}
+
+	/** A reference lies where its from side does, whatever its own name. */
+	@Override
+	public void startIn(String prefix) {
+		setFromObject(prefix);
 	}
 
 	@Property(viewable = true, editable = true, order = 3, name = "To object", listProvider = AclObjectNames.class)
