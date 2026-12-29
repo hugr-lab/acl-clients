@@ -14,7 +14,6 @@ import org.eclipse.swtbot.swt.finder.junit.SWTBotJunit4ClassRunner;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
-import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -77,7 +76,7 @@ public class LiveExpansionTest {
 		for (String l : LISTINGS) {
 			out.append("   ").append(l).append("\n");
 		}
-		DBNNode root = DBWorkbench.getPlatform().getNavigatorModel().getNodeByObject(container);
+		DBNNode root = LiveTreeTest.node(container);
 		step(out, "catalogs", root);
 		DBNNode sales = child(root, "sales");
 		step(out, "sales: schemas", sales);

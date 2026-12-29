@@ -67,8 +67,9 @@ control, view-as.
   statements (they would be prefixed).
 
 - For an administrator, an **Access control** folder beside the catalogs: roles with their grants and
-  **effective rights** per catalog (what the role reads of each object and why), virtual catalogs with their objects
-  and the **check** (findings with the repair statement to copy), sources with their **exposures** (who reads what),
+  **effective rights** per catalog (what the role reads of each object and why), virtual catalogs with their
+  **Objects** (a schema at a time: its relations, functions and references; needs hugr-node v0.6.23 or later) and the
+  **check** (findings with the repair statement to copy), sources with their **exposures** (who reads what),
   identity (issuers, clients, role mappings), function categories, resource groups, and - for the node's operators -
   its sessions, load and doors and the cluster profile. Each part shows only what your scopes read; a part is read
   when you open it and kept - refresh the connection (F5 on it) to read the branch again.
