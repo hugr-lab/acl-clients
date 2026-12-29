@@ -897,7 +897,7 @@ public class LiveConsoleTest {
 	}
 
 	private static String tree(DBPDataSourceContainer container) throws Exception {
-		DBNNode node = DBWorkbench.getPlatform().getNavigatorModel().getNodeByObject(container);
+		DBNNode node = LiveTreeTest.node(container);
 		StringBuilder out = new StringBuilder();
 		for (DBNNode child : node.getChildren(new VoidProgressMonitor())) {
 			LiveTreeTest.dump(child, 0, 6, out);

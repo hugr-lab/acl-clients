@@ -13,7 +13,6 @@ import org.eclipse.swtbot.swt.finder.junit.SWTBotJunit4ClassRunner;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
-import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -34,7 +33,7 @@ public class LiveAccessControlTest {
 	}
 
 	private static DBNNode root(DBPDataSourceContainer container) {
-		return DBWorkbench.getPlatform().getNavigatorModel().getNodeByObject(container);
+		return LiveTreeTest.node(container);
 	}
 
 	@Test

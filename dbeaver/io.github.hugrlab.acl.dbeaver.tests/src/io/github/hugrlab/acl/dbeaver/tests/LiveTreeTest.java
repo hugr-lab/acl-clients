@@ -11,7 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot;
 import org.eclipse.swtbot.swt.finder.junit.SWTBotJunit4ClassRunner;
+import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
 import org.jkiss.dbeaver.ext.generic.model.GenericCatalog;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
@@ -29,6 +31,7 @@ import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.navigator.DBNDataSource;
+import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.registry.DataSourceDescriptor;
@@ -76,6 +79,24 @@ public class LiveTreeTest {
 		registry.addDataSource(container);
 		container.connect(new VoidProgressMonitor(), true, true);
 		return container;
+	}
+
+	/** The connection's node of the navigator: DBeaver puts it there on a job of its own, after addDataSource returned. */
+	static DBNDatabaseNode node(DBPDataSourceContainer container) {
+		DBNDatabaseNode[] found = new DBNDatabaseNode[1];
+		new SWTWorkbenchBot().waitUntil(new DefaultCondition() {
+			@Override
+			public boolean test() {
+				found[0] = DBWorkbench.getPlatform().getNavigatorModel().getNodeByObject(container);
+				return found[0] != null;
+			}
+
+			@Override
+			public String getFailureMessage() {
+				return "no navigator node of " + container.getName();
+			}
+		}, 30_000);
+		return found[0];
 	}
 
 	static void dump(DBNNode node, int depth, int maxDepth, StringBuilder out) throws Exception {
@@ -136,8 +157,7 @@ public class LiveTreeTest {
 	public void theTreeOfAnOrdinaryRole() throws Exception {
 		assumeNode();
 		DBPDataSourceContainer container = analyst();
-		DBNDataSource node = DBWorkbench.getPlatform().getNavigatorModel().getNodeByObject(container) instanceof DBNDataSource
-		    data ? data : null;
+		DBNDataSource node = node(container) instanceof DBNDataSource data ? data : null;
 		assertNotNull("the connection's navigator node", node);
 		StringBuilder out = new StringBuilder();
 		dump(node, 0, 8, out);
