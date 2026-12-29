@@ -551,7 +551,7 @@ public class LiveConsoleTest {
 		org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem connection = bot.viewById(NAVIGATOR).bot().tree()
 		    .getTreeItem(steward().getName()).expand();
 		org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem functions = expandTo(bot, connection, "Access control",
-		                                                                         "Virtual catalogs", "sales", "Functions");
+		                                                                         "Virtual catalogs", "sales", "Objects", "main", "Functions");
 		bot.waitUntil(new DefaultCondition() {
 			@Override
 			public boolean test() {
@@ -672,7 +672,7 @@ public class LiveConsoleTest {
 			org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem connection = bot.viewById(NAVIGATOR).bot().tree()
 			    .getTreeItem(steward().getName()).expand();
 			org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem relations = expandTo(bot, connection, "Access control",
-			                                                                         "Virtual catalogs", "t008ui", "Relations");
+			                                                                         "Virtual catalogs", "t008ui", "Objects", "main", "Relations");
 			bot.waitUntil(new DefaultCondition() {
 				@Override
 				public boolean test() {

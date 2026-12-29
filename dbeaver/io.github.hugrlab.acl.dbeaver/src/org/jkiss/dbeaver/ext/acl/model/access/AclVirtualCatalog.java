@@ -91,24 +91,27 @@ public class AclVirtualCatalog extends AclPlatformObject {
 		return List.of("DROP VIRTUAL CATALOG " + AclGrammar.path(getName()));
 	}
 
+	/** The schemas its objects lie in (spec 021), and main, which is always there to create in. */
 	@Association
-	public List<AclRelation> getRelations(DBRProgressMonitor monitor) throws DBException {
-		return children(monitor, "Relations", PlatformSql.view("relations", "catalog", getName()), r -> new AclRelation(dataSource, this, r));
+	public List<AclObjectSchema> getObjectSchemas(DBRProgressMonitor monitor) throws DBException {
+		return childrenOf("ObjectSchemas", () -> {
+			List<String> views = new ArrayList<>();
+			for (String view : List.of("relations", "functions", "references", "schemas")) {
+				if (dataSource.shows(view)) {
+					views.add(view);
+				}
+			}
+			List<AclObjectSchema> out = new ArrayList<>();
+			for (Map<String, Object> each : dataSource.platformRows(monitor, PlatformSql.objectSchemas(getName(), views))) {
+				out.add(new AclObjectSchema(dataSource, this, each));
+			}
+			return out;
+		});
 	}
 
 	@Association
 	public List<AclVirtualSchema> getVirtualSchemas(DBRProgressMonitor monitor) throws DBException {
 		return children(monitor, "VirtualSchemas", PlatformSql.view("schemas", "catalog", getName()), r -> new AclVirtualSchema(dataSource, this, r));
-	}
-
-	@Association
-	public List<AclFunctionEntry> getFunctionEntries(DBRProgressMonitor monitor) throws DBException {
-		return children(monitor, "FunctionEntries", PlatformSql.view("functions", "catalog", getName()), r -> new AclFunctionEntry(dataSource, this, r));
-	}
-
-	@Association
-	public List<AclReferenceEntry> getReferenceEntries(DBRProgressMonitor monitor) throws DBException {
-		return children(monitor, "ReferenceEntries", PlatformSql.view("references", "catalog", getName()), r -> new AclReferenceEntry(dataSource, this, r));
 	}
 
 	@Association

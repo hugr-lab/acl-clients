@@ -21,6 +21,27 @@ public class PlatformSqlTest {
 		             PlatformSql.call("effective_rights", "analyst", "sales"));
 	}
 
+	/** Spec 021: the schemas and the picker's names are the node's to narrow - each part by its catalog. */
+	@Test
+	public void aCatalogsObjectsASchemaAtATime() {
+		assertEquals("SELECT \"schema\" FROM (SELECT 'main' AS \"schema\" UNION SELECT \"schema\" FROM platform.\"relations\""
+		             + " WHERE \"catalog\" = 'o''b' UNION SELECT \"path\" FROM platform.\"schemas\" WHERE \"catalog\" = 'o''b')"
+		             + " ORDER BY \"schema\" <> 'main', \"schema\"",
+		             PlatformSql.objectSchemas("o'b", java.util.List.of("relations", "schemas")));
+		assertEquals("SELECT \"name\" FROM platform.\"relations\" WHERE \"catalog\" = 'c' AND \"schema\" IN ('main', 'raw.eu')"
+		             + " UNION SELECT \"name\" FROM platform.\"functions\" WHERE \"catalog\" = 'c' AND \"schema\" IN ('main', 'raw.eu')"
+		             + " AND \"kind\" <> 'scalar' ORDER BY 1",
+		             PlatformSql.objectNames("c", java.util.List.of("main", "raw.eu")));
+	}
+
+	@Test
+	public void theSchemasAnEndIsLookedForIn() {
+		assertEquals(java.util.List.of("main"), java.util.List.copyOf(AclObjectNames.schemas("main", null, " ", "orders")));
+		assertEquals(java.util.List.of("raw", "main", "raw.eu", "x"),
+		             java.util.List.copyOf(AclObjectNames.schemas("raw", "orders", "raw.eu.events", "x.", "raw.t")));
+		assertEquals(java.util.List.of("main", "\"a.b\""), java.util.List.copyOf(AclObjectNames.schemas("main", "\"a.b\".t")));
+	}
+
 	@Test
 	public void valuesAsThePanelShowsThem() {
 		Map<String, Object> caps = new LinkedHashMap<>();

@@ -43,11 +43,7 @@ public class AclRelation extends AclPlatformObject {
 
 	/** The catalog it is in: the row's, or - a new one - the catalog it is made under. */
 	public String catalog() {
-		String catalog = text("catalog");
-		if (catalog == null && getParentObject() instanceof AclVirtualCatalog parentCatalog) {
-			return parentCatalog.getName();
-		}
-		return catalog;
+		return catalogHeld();
 	}
 
 	public boolean isView() {

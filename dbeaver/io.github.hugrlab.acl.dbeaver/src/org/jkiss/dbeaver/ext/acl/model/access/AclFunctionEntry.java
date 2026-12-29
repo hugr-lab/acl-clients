@@ -39,11 +39,7 @@ public class AclFunctionEntry extends AclPlatformObject {
 	}
 
 	public String catalog() {
-		String catalog = text("catalog");
-		if (catalog == null && getParentObject() instanceof AclVirtualCatalog parentCatalog) {
-			return parentCatalog.getName();
-		}
-		return catalog;
+		return catalogHeld();
 	}
 
 	@Property(viewable = true, editable = true, order = 2, name = "Kind", listProvider = Kinds.class,

@@ -261,7 +261,8 @@ A PR each, three review passes, the build and install check green.
   - **Roles** → claims, catalog / schema / object grants, administration, resource groups, **Effective rights** →
     per catalog the role holds a grant on → what it reads of each object and why (`platform.effective_rights`: the
     deciding level, caps, MAIN, RLS, columns, masks, writable, refusal);
-  - **Virtual catalogs** → relations (declared columns, keys), schemas, functions, references, **Check**
+  - **Virtual catalogs** → objects by schema (spec 021): relations (declared columns, keys), functions, references;
+    declared schemas; **Check**
     (`platform.check_catalog`: each finding with its repair statement, to copy);
   - **Sources** - the node's own list (`platform.attached.<alias>`, spec 118.3 - never the policy store or a secrets
     service) → **Exposures** (`platform.exposures`: who reads what of it, and why);

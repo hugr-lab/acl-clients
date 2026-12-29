@@ -26,6 +26,30 @@ public final class PlatformSql {
 		return sql.toString();
 	}
 
+	/**
+	 * The schemas a catalog's objects lie in, main first (spec 021): the distinct `schema` of each view given, and a
+	 * declared schema's path (`schemas`) - an empty one is where the first object goes. The node answers the names alone.
+	 */
+	public static String objectSchemas(String catalog, java.util.List<String> views) {
+		StringBuilder sql = new StringBuilder("SELECT 'main' AS \"schema\"");
+		for (String view : views) {
+			sql.append(" UNION SELECT ").append("schemas".equals(view) ? "\"path\"" : "\"schema\"").append(" FROM platform.")
+			    .append(identifier(view)).append(" WHERE \"catalog\" = ").append(literal(catalog));
+		}
+		return "SELECT \"schema\" FROM (" + sql + ") ORDER BY \"schema\" <> 'main', \"schema\"";
+	}
+
+	/** The names of a catalog's objects an end of a reference may be, in the schemas given: relations, table functions. */
+	public static String objectNames(String catalog, java.util.Collection<String> schemas) {
+		StringBuilder in = new StringBuilder();
+		for (String schema : schemas) {
+			in.append(in.length() == 0 ? "" : ", ").append(literal(schema));
+		}
+		String where = " WHERE \"catalog\" = " + literal(catalog) + " AND \"schema\" IN (" + in + ")";
+		return "SELECT \"name\" FROM platform.\"relations\"" + where + " UNION SELECT \"name\" FROM platform.\"functions\""
+		       + where + " AND \"kind\" <> 'scalar' ORDER BY 1";
+	}
+
 	/** `SELECT * FROM platform."function"('a', 'b')` - a read function in FROM (spec 117 / 120.2). */
 	public static String call(String function, String... arguments) {
 		StringBuilder sql = new StringBuilder("SELECT * FROM platform.").append(identifier(function)).append('(');

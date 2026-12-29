@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.ext.acl.model.access.AclReferenceEntry;
 import org.jkiss.dbeaver.ext.acl.model.access.AclVirtualSchema;
 import org.jkiss.dbeaver.ext.acl.model.access.AclObjectGrant;
 import org.jkiss.dbeaver.ext.acl.model.access.AclPlatformObject;
+import org.jkiss.dbeaver.ext.acl.model.access.AclObjectSchema;
 import org.jkiss.dbeaver.ext.acl.model.access.AclRelation;
 import org.jkiss.dbeaver.ext.acl.model.access.AclRole;
 import org.jkiss.dbeaver.ext.acl.model.access.AclScriptedObject;
@@ -469,6 +470,26 @@ public class LiveEditTest {
 		expand.saveChanges(MONITOR, new HashMap<>());
 		assertEquals("one record per object of the source", 1,
 		             rows(acl, PlatformSql.view("relations", "catalog", "t008b", "name", "cur.events")).size());
+		// spec 021: the objects a schema at a time, main first; a declared schema with no object of its own is there too
+		catalog.refreshObject(MONITOR);
+		assertEquals(List.of("main", "cur", "raw.eu"), catalog.getObjectSchemas(MONITOR).stream().map(AclObjectSchema::getName).toList());
+		AclObjectSchema cur = find(catalog.getObjectSchemas(MONITOR), "cur");
+		assertEquals(List.of("cur.events"), cur.getRelations(MONITOR).stream().map(AclRelation::getName).toList());
+		assertEquals("t008b", cur.getRelations(MONITOR).get(0).catalog());
+		assertTrue(find(catalog.getObjectSchemas(MONITOR), "main").getRelations(MONITOR).isEmpty());
+		DBECommandContext inSchema = context(acl);
+		AclRelation made = create(inSchema, AclRelation.class, cur);
+		assertEquals("a new object's name goes on from its schema", "cur.", made.getName());
+		set(inSchema, made, "name", "cur.again");
+		set(inSchema, made, "phys", "memory.raw_eu.events");
+		assertEquals(List.of("CREATE VIRTUAL TABLE t008b.cur.again AS memory.raw_eu.events"), script(inSchema));
+		inSchema.saveChanges(MONITOR, new HashMap<>());
+		cur.refreshObject(MONITOR);
+		assertEquals(2, cur.getRelations(MONITOR).size());
+		AclReferenceEntry from = create(context(acl), AclReferenceEntry.class, cur);
+		assertEquals("a reference's from side goes on from its schema", "cur.", from.getFromObject());
+		assertFalse("its own name does not", String.valueOf(from.getName()).startsWith("cur"));
+		run(acl, "DROP VIRTUAL TABLE t008b.cur.again");
 		run(acl, expansion.refreshStatement(true)); // what Refresh from the source… runs
 		// a record that declares no list shows its source's columns under Columns (the owner's raw.events)
 		AclRelation events = new AclRelation(acl, catalog, rows(acl, PlatformSql.view("relations", "catalog", "t008b", "name", "cur.events")).get(0));

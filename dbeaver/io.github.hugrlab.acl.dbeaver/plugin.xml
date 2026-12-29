@@ -99,24 +99,28 @@
 					</folder>
 					<folder id="acl_virtual_catalogs" type="org.jkiss.dbeaver.ext.acl.model.access.AclVirtualCatalog" label="Virtual catalogs" icon="#folder" visibleIf="object.shows('catalogs')">
 						<items label="Catalog" path="accessCatalog" property="accessCatalogs" icon="#database">
-							<folder id="acl_relations" type="org.jkiss.dbeaver.ext.acl.model.access.AclRelation" label="Relations" icon="#folder_table" visibleIf="object.dataSource.shows('relations')">
-								<items label="Relation" path="accessRelation" property="relations" icon="#table">
-									<folder id="acl_columns_3" label="Columns" icon="#columns" visibleIf="object.dataSource.shows('relation_columns')">
-										<items label="Column" path="relationColumn" property="exposedColumns" icon="#column"/>
+							<folder id="acl_objects" type="org.jkiss.dbeaver.ext.acl.model.access.AclObjectSchema" label="Objects" icon="#folder_schema" visibleIf="object.dataSource.shows('relations') || object.dataSource.shows('functions')" description="The catalog's tables, views, functions and references, a schema at a time">
+								<items label="Schema" path="objectSchema" property="objectSchemas" icon="#schema">
+									<folder id="acl_relations" type="org.jkiss.dbeaver.ext.acl.model.access.AclRelation" label="Relations" icon="#folder_table" visibleIf="object.dataSource.shows('relations')">
+										<items label="Relation" path="accessRelation" property="relations" icon="#table">
+											<folder id="acl_columns_3" label="Columns" icon="#columns" visibleIf="object.dataSource.shows('relation_columns')">
+												<items label="Column" path="relationColumn" property="exposedColumns" icon="#column"/>
+											</folder>
+											<folder id="acl_keys_2" label="Keys" icon="#constraints" visibleIf="object.dataSource.shows('keys')">
+												<items label="Column" path="keyColumn" property="keyColumns" icon="#unique-key"/>
+											</folder>
+										</items>
 									</folder>
-									<folder id="acl_keys_2" label="Keys" icon="#constraints" visibleIf="object.dataSource.shows('keys')">
-										<items label="Column" path="keyColumn" property="keyColumns" icon="#unique-key"/>
+									<folder type="org.jkiss.dbeaver.ext.acl.model.access.AclFunctionEntry" id="acl_functions_2" label="Functions" icon="#functions" visibleIf="object.dataSource.shows('functions')">
+										<items label="Function" path="functionEntry" property="functionEntries" icon="#function"/>
+									</folder>
+									<folder type="org.jkiss.dbeaver.ext.acl.model.access.AclReferenceEntry" id="acl_references_2" label="References" icon="#references" visibleIf="object.dataSource.shows('references')">
+										<items label="Reference" path="referenceEntry" property="referenceEntries" icon="#reference"/>
 									</folder>
 								</items>
 							</folder>
 							<folder type="org.jkiss.dbeaver.ext.acl.model.access.AclVirtualSchema" id="acl_schemas" label="Schemas" icon="#schema" visibleIf="object.dataSource.shows('schemas')">
 								<items label="Schema" path="virtualSchema" property="virtualSchemas" icon="#schema"/>
-							</folder>
-							<folder type="org.jkiss.dbeaver.ext.acl.model.access.AclFunctionEntry" id="acl_functions_2" label="Functions" icon="#functions" visibleIf="object.dataSource.shows('functions')">
-								<items label="Function" path="functionEntry" property="functionEntries" icon="#function"/>
-							</folder>
-							<folder type="org.jkiss.dbeaver.ext.acl.model.access.AclReferenceEntry" id="acl_references_2" label="References" icon="#references" visibleIf="object.dataSource.shows('references')">
-								<items label="Reference" path="referenceEntry" property="referenceEntries" icon="#reference"/>
 							</folder>
 							<folder id="acl_check" label="Check" icon="#info" visibleIf="object.dataSource.calls('check_catalog')">
 								<items label="Finding" path="finding" property="findings" icon="#info"/>
