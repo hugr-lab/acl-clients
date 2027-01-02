@@ -397,6 +397,67 @@ class AclPoolTest {
 		}
 	}
 
+	/** A connection of no pool of ours. */
+	private Connection plain() throws SQLException {
+		java.util.Properties p = new java.util.Properties();
+		p.setProperty("useEncryption", "false");
+		p.setProperty("token", "t1");
+		return new AclConnection(new org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver().connect(
+		    "jdbc:arrow-flight-sql://localhost:" + server.getPort(), p), AclConfig.Mode.DATA, false);
+	}
+
+	/** Spec 022: an open prepared statement holds the session on its node, so a Statement leaves none behind. */
+	private void runsAgain(Connection c) throws SQLException {
+		door.calls.clear();
+		try (Statement s = c.createStatement()) {
+			for (int i = 0; i < 3; i++) {
+				assertTrue(s.executeQuery("SELECT " + i).next()); // the result before it is left open
+			}
+			assertEquals(List.of("prepare SELECT 0", "close", "prepare SELECT 1", "close", "prepare SELECT 2"),
+			    door.calls.stream().map(Call::what).filter(w -> w.startsWith("prepare") || w.equals("close")).toList());
+		}
+		assertEquals(3, door.of("close").size(), "and the last one with the Statement");
+		assertEquals(1, door.calls.stream().map(Call::user).distinct().count(), "all as the same user: " + door.calls);
+	}
+
+	@Test
+	void aStatementRunAgainClosesWhatItRanBefore() throws Exception {
+		try (Connection c = plain()) {
+			runsAgain(c);
+		}
+		try (AclPool pool = service().build();
+		     Connection c = pool.getConnection(ActAs.token(jwt("platform", "ann", 300)))) {
+			runsAgain(c);
+		}
+	}
+
+	/** Spec 022: what a general connection pool asks of a connection before it hands it out. */
+	@Test
+	void aConnectionIsValidWhileItsNodeSaysSo() throws Exception {
+		try (Connection c = plain()) {
+			assertTrue(c.isValid(5));
+			assertEquals(1, door.of("touch").size(), "the node is asked");
+			door.refuses = call -> CallStatus.UNAUTHENTICATED.withDescription("acl: authentication failed").toRuntimeException();
+			assertFalse(c.isValid(5), "a session its token does not open any more");
+			door.refuses = call -> CallStatus.UNIMPLEMENTED.toRuntimeException();
+			assertTrue(c.isValid(5), "a server without session options is there");
+			java.util.concurrent.CountDownLatch never = new java.util.concurrent.CountDownLatch(1);
+			hold(call -> call.what.equals("touch"), never);
+			assertFalse(c.isValid(1), "a node that does not answer in time");
+			try (Statement s = c.createStatement()) {
+				assertTrue(c.isValid(1), "the answer may wait behind a statement");
+			}
+			assertFalse(c.isValid(1), "which is closed by now");
+			never.countDown();
+			door.refuses = call -> null;
+			assertThrows(SQLException.class, () -> c.isValid(-1));
+			c.close();
+			int asked = door.of("touch").size();
+			assertFalse(c.isValid(5));
+			assertEquals(asked, door.of("touch").size(), "a closed one asks nobody");
+		}
+	}
+
 	@Test
 	void aClosedLeaseDoesNothingMore() throws Exception {
 		try (AclPool pool = service().build()) {

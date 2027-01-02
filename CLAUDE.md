@@ -24,6 +24,7 @@ jdbc/                 Maven, Java 17: io.github.hugrlab.acl.jdbc
   AclConnection       Arrow's connection wrapped (spec 006): USE for catalog/schema, acl.mode prefixes
   AclDatabaseMetaData the listings as SQL on the principal's surfaces (MetadataSql), RowsResultSet answers
   AclResultSet, DuckTypes, AclStruct   duckdb's types on results; Forwarding* generated (tools/)
+  ArrowSession        what Arrow leaves undone for a session: a Statement's earlier texts closed, isValid (spec 022)
   AclIngest, FlightIngest  bulk ingest + loads by key (spec 009), on Arrow's own Flight SQL client (reflection)
   AclPool, ActAs, Credential, PoolError  a service's pool (spec 018); PoolBinding replaces Arrow's credentials call option
 go/                   the Go module github.com/hugr-lab/acl-clients/go (specs 018, 019; go 1.26, GOWORK=off)

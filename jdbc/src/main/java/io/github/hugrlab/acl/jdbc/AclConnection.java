@@ -130,6 +130,15 @@ final class AclConnection extends ForwardingConnection implements AclIngest {
 		delegate.close();
 	}
 
+	/** Whether the node still serves the session: what a connection pool asks before it hands the connection out. */
+	@Override
+	public boolean isValid(int seconds) throws SQLException {
+		if (seconds < 0) {
+			throw new SQLException("isValid: a negative timeout");
+		}
+		return !isClosed() && ArrowSession.answers(delegate, seconds == 0 ? 30_000L : seconds * 1000L);
+	}
+
 	/** Arrow's connection: what the metadata listings run on, never prefixed. */
 	Connection arrow() {
 		return delegate;
