@@ -50,8 +50,8 @@ shows one browser window.
 
 The door checks the token when the connection is made. After that, the connection is a session on
 the node that lasts until it is closed or idle. `close()` ends it on the node at once (Flight SQL's `CloseSession`) - without it the node
-would keep it until its idle timeout, counted against its session limits. A token that expires in the middle of a connection therefore does not break it. The next
-connection gets a fresh token, silently.
+would keep it until its idle timeout, counted against its session limits. A token that expires in the middle of a
+connection does not break it while its node is there. The next connection gets a fresh token, silently.
 
 ## Properties
 
@@ -134,6 +134,17 @@ updates the rows whose key the stream carries and inserts the rest (a key given 
 `delete`). The load runs on the connection's session with its token and headers, in a transaction of its
 own: the node refuses it while the connection has one open. Arrow's JDBC driver keeps its Flight SQL
 client private, so the driver reaches it by reflection, pinned with the Arrow version in `pom.xml`.
+
+## In a connection pool
+
+A general pool (HikariCP, DBCP, an application server's) keeps connections of one user open. Three things to know:
+
+- **`isValid` asks the node**, so the pool needs no test query. It runs no statement.
+- **Keep the pool's maximal connection lifetime below the token's.** Another node does not take a connection whose token
+  has expired: when its node stops, every call is refused with `acl: authentication failed`. `isValid` says so, and the
+  pool opens a new connection, but a shorter lifetime spares it.
+- **Close statements.** Behind the platform's front, a connection moves to another node when its own drains. An open
+  `Statement`, `PreparedStatement` or transaction holds it there.
 
 ## A service's pool
 

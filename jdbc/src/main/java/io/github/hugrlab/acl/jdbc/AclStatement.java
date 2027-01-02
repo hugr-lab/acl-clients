@@ -27,6 +27,7 @@ final class AclStatement extends ForwardingStatement<Statement> {
 
 	/** One call of the text: a USE goes out in the cookie session and is seen once done. */
 	private <T> T call(String sql, AclConnection.Call<T> call) throws SQLException {
+		ArrowSession.closeLast(delegate);
 		return connection.call(AclSql.containsUse(sql), call);
 	}
 

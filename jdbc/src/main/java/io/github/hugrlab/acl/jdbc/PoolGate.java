@@ -106,6 +106,10 @@ final class PoolGate {
 				changed = true;
 			}
 			try {
+				if (target instanceof Statement statement && args != null && args[0] instanceof String
+				    && method.getName().startsWith("execute")) {
+					ArrowSession.closeLast(statement);
+				}
 				Object result = call(method, args);
 				Class<?> type = method.getReturnType();
 				return result != null && (Statement.class.isAssignableFrom(type) || type == DatabaseMetaData.class)

@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -61,24 +62,30 @@ final class FlightSessionEnd {
 	 * a node may seat a new one for it).
 	 */
 	static void closeStatements(ArrowFlightConnection connection) {
-		Object statements;
-		try {
-			statements = readInHierarchy(connection, "statementMap"); // Avatica's
-		} catch (ReflectiveOperationException | RuntimeException e) {
-			return; // Arrow's close still closes them - after ours, as before this spec
-		}
-		if (!(statements instanceof Map<?, ?> map)) {
-			return;
-		}
-		for (Object each : new ArrayList<>(map.values())) {
-			if (each instanceof Statement statement) {
-				try {
-					statement.close();
-				} catch (SQLException | RuntimeException e) {
-					// its own failure: the session's close goes on
-				}
+		for (Statement statement : statements(connection)) {
+			try {
+				statement.close();
+			} catch (SQLException | RuntimeException e) {
+				// its own failure: the session's close goes on
 			}
 		}
+	}
+
+	/** The connection's open statements; none when Arrow keeps them elsewhere (its close still closes them). */
+	static List<Statement> statements(ArrowFlightConnection connection) {
+		List<Statement> out = new ArrayList<>();
+		try {
+			if (readInHierarchy(connection, "statementMap") instanceof Map<?, ?> map) { // Avatica's
+				for (Object each : map.values()) {
+					if (each instanceof Statement statement) {
+						out.add(statement);
+					}
+				}
+			}
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			// none that is known
+		}
+		return out;
 	}
 
 	private static Object readInHierarchy(Object target, String name) throws ReflectiveOperationException {
@@ -94,13 +101,13 @@ final class FlightSessionEnd {
 		throw new NoSuchFieldException(name);
 	}
 
-	private static Object read(Object target, String name) throws ReflectiveOperationException {
+	static Object read(Object target, String name) throws ReflectiveOperationException {
 		Field field = target.getClass().getDeclaredField(name);
 		field.setAccessible(true);
 		return field.get(target);
 	}
 
-	private static Object call(Object target, String name) throws ReflectiveOperationException {
+	static Object call(Object target, String name) throws ReflectiveOperationException {
 		Method method = target.getClass().getDeclaredMethod(name);
 		method.setAccessible(true);
 		return method.invoke(target);
