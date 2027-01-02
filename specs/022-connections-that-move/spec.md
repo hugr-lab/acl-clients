@@ -43,6 +43,10 @@ The Go and Python pools needed nothing: arrow-adbc closes each statement, and bo
   front ending a session its own node sent away, hugr-platform spec 040). A plain connection whose token expired works
   until its node goes; then `isValid` says no, and a new connection works. `isValid` beside a long query and beside a
   result being read says yes.
+- By hand, HikariCP 7.1.0 over the driver, on the same two nodes. 8 threads over 4 connections while the nodes drained in
+  turn 7 times: no error, and the connections moved 26 times; with the driver before this change, never, so a draining
+  node kept them. Then the connections' tokens expired and a node was gone: the pool replaced the 2 connections it had
+  there, and 24 of 24 leases worked; before, 18 of 24, and the dead connection stayed in the pool.
 
 ## Alternatives considered
 
